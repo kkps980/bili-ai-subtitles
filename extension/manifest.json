@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "B站 AI 字幕（本地）",
+  "version": "0.1.0",
+  "description": "为B站无字幕视频实时生成同步字幕。本地识别、边识别边显示，切换分P无需刷新。",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:8765/*", "https://www.bilibili.com/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "B站 AI 字幕（本地）", "default_popup": "popup.html"},
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://www.bilibili.com/video/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

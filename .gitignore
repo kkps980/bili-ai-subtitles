@@ -1,0 +1,21 @@
+# Python / local environment
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Runtime data: models, downloaded audio, subtitle caches, logs
+backend/data/
+.env
+*.token
+
+# Local browser / test artifacts
+.browsers/
+.test-profile*/
+tests/screenshots/
+tests/e2e_result.json
+tests/*.png
+
+# Build / release artifacts
+dist/
+*.zip
