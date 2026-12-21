@@ -181,6 +181,7 @@ def write_readme(
     visual_enabled: bool,
     contact_sheet: str | None,
     media_files: list[str],
+    danmaku: Any = None,
 ) -> None:
     title = metadata.get("title") or "未命名视频"
     duration = float(metadata.get("duration") or result.duration or 0)
@@ -195,7 +196,7 @@ def write_readme(
         "",
         "## 这个包是什么（以及不是什么）",
         "",
-        "这是一个**尽量少丢信息的原始内容档案**：保留完整语音转写、词级时间、关键屏幕画面与 OCR 文字、来源元数据。它不是视频摘要，没有把内容压缩成几条结论；摘要、观点与二次创作应在这份档案之上另行生成，并明确标注为衍生内容。",
+        "这是一个**尽量少丢信息的原始内容档案**：保留完整语音转写、词级时间、关键屏幕画面与 OCR 文字、B站接口返回的全部弹幕原文及原始 protobuf、来源元数据。它不是视频摘要，没有把内容压缩成几条结论；摘要、观点与二次创作应在这份档案之上另行生成，并明确标注为衍生内容。",
         "",
         "即便是不做摘要的提取，也仍有损失：语音是 ASR 识别稿（可能有错字、漏字、标点与同音误识），屏幕是抽样关键帧的 OCR（不是逐帧视频），语气、音乐、表情、动作过程与现场感无法完整保留。请把它当作可检索、可核对的时间索引，而不是看过视频的替代品。",
         "",
@@ -207,12 +208,13 @@ def write_readme(
             "## 阅读顺序",
             "",
             "1. [timeline.md](timeline.md) — 按时间顺序并排阅读：屏幕文字 + 语音，推荐先看这个。",
-            "2. [screen-text.md](screen-text.md) — 只看独立屏幕画面及其 OCR 文字，附关键帧图片。",
-            "3. [transcript.md](transcript.md) — 只看完整语音转写，标出低置信语音段。",
-            "4. [transcript.srt](transcript.srt) / [transcript.vtt](transcript.vtt) — 标准字幕文件，可导入播放器。",
-            "5. [metadata.json](metadata.json) — 视频原始元数据（标题、作者、简介、标签等）。",
-            "6. `raw/` — 机器可读的原始识别详情（词级时间、置信度、OCR 框、每帧得分）。",
-            "7. [manifest.json](manifest.json) — 提取参数、覆盖率、文件清单与 SHA-256。",
+            "2. [danmaku.md](danmaku.md) — 接口返回的全部弹幕原文（按出现时间；完整字段在 `danmaku.jsonl`）。",
+            "3. [screen-text.md](screen-text.md) — 只看独立屏幕画面及其 OCR 文字，附关键帧图片。",
+            "4. [transcript.md](transcript.md) — 只看完整语音转写，标出低置信语音段。",
+            "5. [transcript.srt](transcript.srt) / [transcript.vtt](transcript.vtt) — 标准字幕文件，可导入播放器。",
+            "6. [metadata.json](metadata.json) — 视频原始元数据（标题、作者、简介、标签等）。",
+            "7. `raw/` — 机器可读的原始识别详情（词级时间、置信度、OCR 框、每帧得分、弹幕原始 protobuf）。",
+            "8. [manifest.json](manifest.json) — 提取参数、覆盖率、文件清单与 SHA-256。",
             "",
             "## 视频信息",
             "",
@@ -246,6 +248,19 @@ def write_readme(
         screen_status = "RapidOCR 本地识别"
     else:
         screen_status = "未识别出文字"
+    if danmaku is None:
+        danmaku_status = "未尝试"
+    elif getattr(danmaku, "skipped", False):
+        danmaku_status = "已跳过（--no-danmaku）"
+    elif not getattr(danmaku, "available", False):
+        danmaku_status = "未获取：" + str(getattr(danmaku, "error", "未知原因"))
+    else:
+        dm = danmaku
+        delta = f"（当前分P接口声明 {dm.apiReportedCount}；整条稿件统计 {dm.statDanmaku}，可能含所有分P）"
+        danmaku_status = (
+            f"{len(dm.entries)} 条去重后原文，接口分段 {dm.fetchedSegments}/{dm.expectedSegments}；"
+            f"原始 protobuf {dm.rawBytesTotal} 字节{delta}"
+        )
     lines.extend(
         [
             "",
@@ -258,14 +273,16 @@ def write_readme(
             f"| ASR 置信度 | {len(low)} 个原始语音段被标为低置信（avg_logprob < -0.8 或存在词概率 < 0.2；在 transcript/timeline 中用 ⚠ 标出） |",
             f"| 画面 | {'已启用' if visual_enabled else '未启用（仅语音模式）'}：{len(frames)} 张关键帧，{len(screens)} 个有文字的独立屏幕段 |",
             f"| 屏幕文字 | {screen_status} |",
+            f"| B站弹幕 | {danmaku_status} |",
             f"| 视频分辨率上限 | {str(settings.get('videoHeightLimit')) + 'p' if settings.get('videoHeightLimit') else '—'}（抽样用于 OCR；不是原视频归档） |",
-            f"| 保留原始媒体 | {_fmt_list(media_files) if media_files else '否（仅保留文本、OCR 与关键帧；可用 --keep-media 保留音视频）'} |",
+            f"| 保留原始媒体 | {_fmt_list(media_files) if media_files else '未保留（已跳过或仅语音模式；不会被压缩或转码，只有完整下载的音轨/视频流才会列在这里）'} |",
             "",
             "### 没有提取 / 无法保证的部分",
             "",
             "- 这是一份**内容索引**，不是完整视频副本：没有保留每一帧，没有保留背景音乐/音效本身，也没有自动提炼隐喻、情绪、氛围和讲课时的现场感。",
             "- 屏幕文字按语义变化抽样，连续动画或逐渐出现的细节可能没有被每一帧记录；未做多模态画面描述。",
             "- 语音只做转写，没有做人工校对；专业术语可能被同音误识别，标 ⚠ 的段落风险更高。",
+            "- 弹幕仅针对B站普通视频；B站对未登录请求的热门视频可能只返回弹幕池的一部分。`manifest.json` 的 `danmaku` 字段如实记录接口返回数、当前分P接口声明数与整条稿件统计数（可能含所有分P）的差异，不会用抽样或摘要冒充全部；原始 protobuf 与 JSONL 均保留。",
             "- 本包没有生成摘要；如果后续把文本交给大模型，请让它引用本包的时间戳并回到原视频核对关键片段。",
             "",
             "## 文件清单",
@@ -275,6 +292,8 @@ def write_readme(
             "timeline.md           语音 + 屏幕文字的按时间阅读版",
             "transcript.md         完整语音转写（逐句、带时间、⚠ 低置信标记）",
             "transcript.srt/.vtt   完整字幕",
+            "danmaku.md            全部已取得弹幕的按时间可读版",
+            "danmaku.jsonl         全部已取得弹幕的完整字段（每行一条）",
             "screen-text.md        关键屏幕 OCR 文字与对应图片",
             "metadata.json         视频元数据",
             "manifest.json         参数、覆盖率、校验和",
@@ -285,7 +304,7 @@ def write_readme(
             "## 数据来源与隐私",
             "",
             "- 本包在本机生成：yt-dlp 只下载该视频的公开可访问音轨/视频流；faster-whisper、RapidOCR 与 PyAV 均在本机运行，不上传音频或画面。",
-            "- 不读取浏览器 Cookie，不绕过登录、付费或 DRM；无法获取的音轨/画面会明确记为缺失。",
+            "- 默认不读取浏览器 Cookie，不绕过登录、付费或 DRM；若用户显式设置 BILI_SESSDATA 环境变量，只用于请求B站弹幕接口，不会写入内容包。无法获取的音轨/画面/弹幕会明确记为缺失。",
             "- 本包包含原视频的完整转写与画面截图，可能受原视频版权约束；分享该提取包前请自行确认许可。",
             "",
         ]
@@ -365,6 +384,7 @@ def write_manifest(
     contact_sheet: str | None,
     media_files: list[str],
     elapsed_seconds: float,
+    danmaku: Any = None,
 ) -> dict[str, Any]:
     duration = float(metadata.get("duration") or result.duration or 0)
     speech_end = max((c["end"] for c in result.cues), default=0.0)
@@ -411,6 +431,7 @@ def write_manifest(
             "ocrError": ocr_error,
             "note": "Representative keyframes only; not every frame is retained. OCR text may contain recognition errors; audio/subjective qualities are not captured.",
         },
+        "danmaku": danmaku.summary() if danmaku is not None else None,
         "mediaFiles": media_files,
         "files": files,
         "elapsedSeconds": round(elapsed_seconds, 2),

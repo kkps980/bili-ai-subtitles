@@ -1,6 +1,7 @@
 """Unit tests for the video content extractor (no network/model needed)."""
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,27 @@ from videopack.report import write_screen_text_md, write_timeline_md, write_tran
 from videopack.source import normalize_metadata
 from videopack.transcribe import TranscriptionResult, low_confidence_for_cue, low_confidence_segments
 from videopack.visuals import Keyframe, build_screen_segments, group_ocr_lines
+from videopack.danmaku import DanmakuResult, decode_dm_seg, decode_dm_view, write_danmaku_artifacts
+
+
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _pb_var(field: int, value: int) -> bytes:
+    return _varint((field << 3) | 0) + _varint(value)
+
+
+def _pb_bytes(field: int, value: bytes) -> bytes:
+    return _varint((field << 3) | 2) + _varint(len(value)) + value
 
 
 class OcrGroupingTests(unittest.TestCase):
@@ -140,6 +162,72 @@ class MarkdownRenderingTests(unittest.TestCase):
             self.assertIn("同步时间线", timeline)
             self.assertIn("第一章", screen)
             self.assertIn("frames/a.jpg", screen)
+
+
+class DanmakuDecodeTests(unittest.TestCase):
+    def test_decodes_danmaku_elem_fields_and_keeps_unknown_numbers(self):
+        elem = (
+            _pb_var(1, 123456789012345678)
+            + _pb_var(2, 95453)
+            + _pb_var(3, 5)
+            + _pb_var(4, 25)
+            + _pb_var(5, 16777215)
+            + _pb_bytes(6, b"d2b24dbe")
+            + _pb_bytes(7, "前方高能".encode())
+            + _pb_var(8, 1593092327)
+            + _pb_var(9, 9)
+            + _pb_bytes(12, b"123456789012345678")
+            + _pb_var(15, 11)
+        )
+        reply = _pb_bytes(1, elem) + _pb_var(2, 0)
+        decoded = decode_dm_seg(reply)
+        self.assertEqual(len(decoded), 1)
+        item = decoded[0]
+        self.assertEqual(item["dmid"], "123456789012345678")
+        self.assertEqual(item["idStr"], "123456789012345678")
+        self.assertEqual(item["progressMs"], 95453)
+        self.assertEqual(item["timeSec"], 95.453)
+        self.assertEqual(item["mode"], 5)
+        self.assertEqual(item["colorHex"], "#ffffff")
+        self.assertEqual(item["content"], "前方高能")
+        self.assertEqual(item["pool"], 0)  # proto3 default when field 11 is absent
+        self.assertEqual(item["extraFields"]["15"], 11)
+
+    def test_decodes_view_counts_and_segment_config(self):
+        segcfg = _pb_var(1, 360000) + _pb_var(2, 100)
+        payload = _pb_var(1, 0) + _pb_bytes(4, segcfg) + _pb_var(8, 2000) + _pb_bytes(6, b"https://i0.hdslb.com/x.bin")
+        info = decode_dm_view(payload)
+        self.assertEqual(info["state"], 0)
+        self.assertEqual(info["pageSize"], 360000)
+        self.assertEqual(info["maxPages"], 100)
+        self.assertEqual(info["count"], 2000)
+        self.assertEqual(info["specialDms"], ["https://i0.hdslb.com/x.bin"])
+
+    def test_writes_complete_jsonl_and_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            result = DanmakuResult(
+                available=True,
+                page=64,
+                part="演示",
+                statDanmaku=4,
+                apiReportedCount=4,
+                expectedSegments=1,
+                fetchedSegments=1,
+                entries=[
+                    {"dmid": "2", "progressMs": 61000, "content": "第二条 with `code`"},
+                    {"dmid": "1", "progressMs": 1200, "content": "第一条"},
+                ],
+            )
+            write_danmaku_artifacts(out, {"webpageUrl": "https://www.bilibili.com/video/BVtest", "originalUrl": "x"}, result)
+            jsonl = (out / "danmaku.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(jsonl), 2)
+            self.assertEqual(json.loads(jsonl[0])["content"], "第二条 with `code`")
+            md = (out / "danmaku.md").read_text(encoding="utf-8")
+            self.assertIn("本次接口返回的全部条目", md)
+            self.assertIn("## 00:01", md)
+            self.assertIn("第一条", md)
+            self.assertIn("第二条 with `code`", md)
 
 
 if __name__ == "__main__":

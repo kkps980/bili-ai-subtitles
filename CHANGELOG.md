@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here.
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- **Full danmaku archival for Bilibili normal videos**: fetch every 6-minute protobuf segment offered by the public web API, keep each raw `.bin` response byte-for-byte, parse all `DanmakuElem` fields (time, mode, color, fontsize, sender hash, content, weight, attr, etc.), deduplicate only by identical `dmid`, and write `danmaku.jsonl` plus the time-ordered readable `danmaku.md`.
+- Transparent danmaku coverage: record per-part API declared count, actual saved unique count, shortfall, all-parts video stat, fetched/failed segments and warnings instead of pretending an anonymous capped pool is the complete history.
+- **Preserve original media streams by default**: downloaded audio and the sampled video stream remain in `media/` without re-encoding; use `--no-media` to skip them. `--keep-media` stays as a compatibility flag.
+- `--no-danmaku` opt-out, optional `BILI_SESSDATA` env hint for better logged-in coverage (input only; never written to the pack).
+- `danmaku.md`, `danmaku.jsonl`, `raw/danmaku/view.bin`, `raw/danmaku/seg_*.bin`, `raw/bilibili_view.json`.
+- Offline tests for protobuf wire decoding, view config decoding, and danmaku artifact rendering.
+
+### Verified
+
+- Real Bilibili P64 extraction on 2026-12-21: 4 unique danmaku (API declared 4 for that part; all-parts stat 2017), one raw segment 585 bytes, all 4 entries preserved; 25 files including retained audio (1.27MB) and 720p video stream (1.56MB), total about 4.09MB.
+- Popular video probe showed the API cap explicitly: all-parts stat 153,384, current-part API declared 2,000, anonymous segment returned 1,405; manifest records the shortfall. No filtering/sampling is applied by this tool.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

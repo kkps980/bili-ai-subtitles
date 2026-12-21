@@ -14,6 +14,7 @@ from typing import Any
 
 import config
 from videopack import __version__
+from videopack.danmaku import DanmakuResult, collect_bilibili_danmaku, write_danmaku_artifacts
 from videopack.report import (
     iso_now,
     write_manifest,
@@ -99,12 +100,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--threads", type=int, default=None, help="CPU 线程数（默认沿用配置）")
     parser.add_argument("--no-visual", action="store_true", help="只做完整语音转写，不下载视频流/不抽帧/不OCR")
     parser.add_argument("--no-ocr", action="store_true", help="仍保存关键帧，但跳过 OCR")
+    parser.add_argument("--no-danmaku", action="store_true", help="不获取B站弹幕（默认保存接口返回的全部弹幕原文与原始 protobuf）")
     parser.add_argument("--video-height", type=int, default=720, help="抽样用的视频流分辨率上限（默认 720p；文字小可试 1080）")
     parser.add_argument("--max-frames", type=int, default=60, help="最多保留多少张关键帧（默认 60）")
     parser.add_argument("--sample-interval", type=float, default=1.0, help="画面检测采样间隔秒（默认 1.0）")
     parser.add_argument("--max-gap", type=float, default=16.0, help="画面无变化时至少多久保存一帧（默认 16 秒）")
     parser.add_argument("--scene-threshold", type=float, default=0.015, help="画面变化阈值（默认 0.015，越小越敏感、帧越多）")
-    parser.add_argument("--keep-media", action="store_true", help="在输出包的 media/ 中保留下载的音轨与视频流（默认提取后删除临时媒体）")
+    parser.add_argument("--keep-media", dest="keep_media", action="store_true", default=True, help="在输出包的 media/ 中保留下载的音轨与视频流（默认行为）")
+    parser.add_argument("--no-media", dest="keep_media", action="store_false", help="不保留原始音视频流，只保留文本、弹幕、OCR 与关键帧截图（省空间）")
     parser.add_argument("--open", dest="open_after", action="store_true", help="完成后打开输出文件夹")
     return parser
 
@@ -124,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 64)
     print(f"视频内容提取器 v{__version__}  |  不生成摘要，只做可追溯的原始内容归档")
     print("=" * 64)
-    print("1/5 读取视频信息…", flush=True)
+    print("1/5 读取视频信息与弹幕…", flush=True)
     try:
         url = validate_url(url)
         info = probe_video(url)
@@ -150,7 +153,34 @@ def main(argv: list[str] | None = None) -> int:
         contact_sheet: str | None = None
         media_files: list[str] = []
         visual_enabled = not args.no_visual
+        danmaku_result = DanmakuResult(skipped=True)
         try:
+            print("  获取B站弹幕（不筛选，保留原始 protobuf）…", flush=True)
+            danmaku_result = collect_bilibili_danmaku(url, metadata, out, skip=args.no_danmaku)
+            if danmaku_result.skipped:
+                print("  已跳过弹幕（--no-danmaku）", flush=True)
+            elif danmaku_result.available:
+                stat_text = str(danmaku_result.statDanmaku) if danmaku_result.statDanmaku is not None else "未知"
+                api_text = str(danmaku_result.apiReportedCount) if danmaku_result.apiReportedCount is not None else "未知"
+                print(
+                    f"  弹幕 {len(danmaku_result.entries)} 条（去重后；分段 {danmaku_result.fetchedSegments}/{danmaku_result.expectedSegments}）；"
+                    f"当前分P接口声明 {api_text}；整条稿件统计 {stat_text}；原始 protobuf {danmaku_result.rawBytesTotal} 字节",
+                    flush=True,
+                )
+                if (
+                    danmaku_result.apiReportedCount is not None
+                    and len(danmaku_result.entries) < danmaku_result.apiReportedCount
+                ):
+                    print(
+                        "  [提示] 已保存的弹幕数少于当前分P接口声明数（常见于未登录请求的弹幕池上限、历史池或已删除弹幕）；"
+                        "已保存接口返回的全部条目，差额写进 manifest.json 的 apiCountShortfall。",
+                        flush=True,
+                    )
+                for warning in danmaku_result.warnings:
+                    print(f"  [弹幕提示] {warning}", flush=True)
+            else:
+                print(f"  [提示] 未取得弹幕：{danmaku_result.error}", flush=True)
+
             print("2/5 下载音轨…", flush=True)
             audio_path = download_audio(url, work, on_progress=ConsoleProgress("下载音轨", step=20))
 
@@ -255,12 +285,14 @@ def main(argv: list[str] | None = None) -> int:
                 "maxGapSeconds": args.max_gap if visual_enabled else None,
                 "sceneThreshold": args.scene_threshold if visual_enabled else None,
                 "keepMedia": bool(args.keep_media),
+                "danmakuEnabled": bool(not args.no_danmaku),
             }
             write_metadata(out, metadata, generated_at)
             write_transcript_md(out, {**metadata, "requestedLanguage": args.language}, result, LOW_THRESHOLD)
             write_screen_text_md(out, metadata, frames, screens, ocr_error)
             write_timeline_md(out, metadata, result, screens, LOW_THRESHOLD)
             write_raw_and_subtitles(out, metadata, result, frames, screens, LOW_THRESHOLD)
+            write_danmaku_artifacts(out, metadata, danmaku_result)
             write_readme(
                 out,
                 metadata,
@@ -273,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
                 visual_enabled=visual_enabled,
                 contact_sheet=contact_sheet,
                 media_files=media_files,
+                danmaku=danmaku_result,
             )
             manifest = write_manifest(
                 out,
@@ -287,12 +320,14 @@ def main(argv: list[str] | None = None) -> int:
                 contact_sheet=contact_sheet,
                 media_files=media_files,
                 elapsed_seconds=time.monotonic() - started,
+                danmaku=danmaku_result,
             )
             print("=" * 64)
             print("提取完成（未生成摘要）")
             print(f"输出目录: {out}")
             print(f"  语音: {manifest['transcript']['cueCount']} 条短字幕，覆盖到 {format_clock(manifest['transcript']['coveredEnd'])} / {format_clock(metadata.get('duration') or result.duration)}")
             print(f"  画面: {len(frames)} 张关键帧，{len(screens)} 个 OCR 屏幕段")
+            print(f"  弹幕: {len(danmaku_result.entries)} 条（接口返回的全部原文，未筛选）")
             print("建议先打开: timeline.md（时间线）或 README.md（说明与覆盖范围）")
             print("=" * 64)
             if args.open_after:

@@ -5,7 +5,7 @@
 | 工具 | 做什么 | 入口 |
 | --- | --- | --- |
 | **B站 AI 字幕（v0.1.0）** | 给没有字幕的B站视频加一层自动生成、跟随播放的本地字幕；切换分P或下一个视频自动续接，不用刷新。 | `start-backend.bat` + 浏览器扩展 |
-| **视频内容提取器（v0.2.0）** | 给一个视频链接，生成**不摘要**的内容档案：完整语音转写（含词级时间、置信度）、关键屏幕画面、屏幕 OCR、元数据、覆盖范围。 | `extract-video.bat` 或 `extract_video.py` |
+| **视频内容提取器（v0.3.0）** | 给一个视频链接，生成**不摘要**的内容档案：完整语音转写（含词级时间、置信度）、关键屏幕画面、屏幕 OCR、**B站接口返回的全部弹幕原文及原始 protobuf**、元数据、覆盖范围；默认保留原始音视频流。 | `extract-video.bat` 或 `extract_video.py` |
 
 下文先介绍 **B站 AI 字幕扩展**；视频内容提取器有[单独的详细说明](VIDEO_EXTRACTOR.md)。
 
@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-backend.ps1
 
 `setup-backend.ps1` 会创建 `backend\.venv`、安装 `backend\requirements.txt`，再从 `hf-mirror.com` 直接下载 `Systran/faster-whisper-small` 的模型文件到 `backend\data\models\faster-whisper-small`（约 486MB），并逐个校验文件长度和 SHA-256。也可以分两步运行 `setup-backend.ps1` 与 `setup-model.ps1`。
 
-如果还要使用**视频内容提取器**（关键帧 + OCR），再运行一次：
+如果还要使用**视频内容提取器**（关键帧 + OCR + 全量弹幕），再运行一次：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup-extractor.ps1
