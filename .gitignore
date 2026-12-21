@@ -19,3 +19,6 @@ tests/*.png
 # Build / release artifacts
 dist/
 *.zip
+
+# Generated video content packs
+outputs/

@@ -1,6 +1,13 @@
-# B站 AI 字幕（本地）
+# 本地视频工具：B站 AI 字幕 + 视频内容提取器
 
-给没有字幕的B站视频加一层**自动生成、跟随播放的本地字幕**。用本机 CPU 运行 `faster-whisper`，不上传音频，不读取登录 Cookie；切换分P或切换下一个视频后自动续接，不需要刷新页面。
+仓库包含两个共用同一套本地语音模型/环境的工具：
+
+| 工具 | 做什么 | 入口 |
+| --- | --- | --- |
+| **B站 AI 字幕（v0.1.0）** | 给没有字幕的B站视频加一层自动生成、跟随播放的本地字幕；切换分P或下一个视频自动续接，不用刷新。 | `start-backend.bat` + 浏览器扩展 |
+| **视频内容提取器（v0.2.0）** | 给一个视频链接，生成**不摘要**的内容档案：完整语音转写（含词级时间、置信度）、关键屏幕画面、屏幕 OCR、元数据、覆盖范围。 | `extract-video.bat` 或 `extract_video.py` |
+
+下文先介绍 **B站 AI 字幕扩展**；视频内容提取器有[单独的详细说明](VIDEO_EXTRACTOR.md)。
 
 > 非哔哩哔哩官方项目。仅供个人学习、无障碍观看等用途使用；请遵守B站用户协议和视频内容的版权要求，不要用本项目批量下载或传播受版权保护的视频、音频或字幕。
 
@@ -32,6 +39,20 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-backend.ps1
 ```
 
 `setup-backend.ps1` 会创建 `backend\.venv`、安装 `backend\requirements.txt`，再从 `hf-mirror.com` 直接下载 `Systran/faster-whisper-small` 的模型文件到 `backend\data\models\faster-whisper-small`（约 486MB），并逐个校验文件长度和 SHA-256。也可以分两步运行 `setup-backend.ps1` 与 `setup-model.ps1`。
+
+如果还要使用**视频内容提取器**（关键帧 + OCR），再运行一次：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-extractor.ps1
+```
+
+然后双击 `extract-video.bat` 粘贴视频链接，或运行：
+
+```powershell
+backend\.venv\Scripts\python.exe extract_video.py "https://www.bilibili.com/video/BV1cK4y1L7Am/?p=64"
+```
+
+输出在 `outputs/<视频ID>/`，建议先看 `timeline.md`。详见 [VIDEO_EXTRACTOR.md](VIDEO_EXTRACTOR.md)。
 
 ### 加载浏览器扩展
 
@@ -113,11 +134,22 @@ backend/
   bilibili.py              URL 规范化与 yt-dlp 音轨下载
   asr.py                   faster-whisper 懒加载与逐窗口生成
   captioner.py             字幕拆分、时间轴整理、SRT/VTT
+  videopack/                视频内容提取器
+    source.py               yt-dlp 探测、音轨/视频流下载、元数据清洗
+    transcribe.py           完整 ASR、原始段/词级/置信度
+    visuals.py              PyAV 关键帧采样、RapidOCR、屏幕段、总览图
+    report.py               timeline/transcript/manifest 等写入
+    cli.py                  提取流程编排与命令行
   tests/                   单元测试 + 可选的后端 Origin 在线检查
   requirements.txt
+extract_video.py            视频内容提取器入口
+extract-video.bat           双击入口：提示输入链接并打开输出目录
+requirements-extract.txt    提取器的额外依赖（RapidOCR/OpenCV）
+VIDEO_EXTRACTOR.md          提取器详细说明、输出结构与限制
 scripts/
   setup-backend.ps1        建 venv、装依赖、下载模型
   setup-model.ps1          从 hf-mirror 直连下载并校验模型
+  setup-extractor.ps1       安装提取器额外依赖
 start-backend.bat          启动本地后端
 tests/
   e2e_extension.py         可选的 Playwright 真实B站页面端到端测试
@@ -177,7 +209,7 @@ cd backend
 .venv\Scripts\python.exe -m unittest discover -s tests -q
 ```
 
-`test_core.py` 是 8 个纯单元测试；`test_server_security.py` 需要后端正在 127.0.0.1:8765 运行，否则会自动跳过。
+`test_core.py` 是 8 个纯单元测试；`test_videopack.py` 覆盖提取器的 OCR 行聚合、屏幕去重、置信标记、元数据清洗与 Markdown 渲染；`test_server_security.py` 需要后端正在 127.0.0.1:8765 运行，否则会自动跳过。
 
 可选的浏览器端到端测试：
 
@@ -199,4 +231,5 @@ backend\.venv\Scripts\python.exe tests\e2e_extension.py
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) 和 [CTranslate2](https://github.com/OpenNMT/CTranslate2)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - [FastAPI](https://fastapi.tiangolo.com/) / [Uvicorn](https://www.uvicorn.org/)
+- [RapidOCR](https://github.com/RapidAI/RapidOCR)（本地屏幕文字识别）
 - 以及 Whisper 和 `Systran/faster-whisper-small` 模型作者

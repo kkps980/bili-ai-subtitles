@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here.
 
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- **Video Content Extractor** (`extract_video.py` / `extract-video.bat`): turn a video URL into a low-loss, traceable content pack instead of a summary.
+- Full local transcript with sentence timestamps, raw faster-whisper segments, word timings/probabilities, avg_logprob, SRT/VTT output.
+- Independent low-confidence flags: a cue is marked ⚠ when its raw segment has low avg log-probability or contains a word with probability below 0.2.
+- Local visual extraction with PyAV: change-aware keyframes (1s sampling, scene threshold + periodic anchors, frame cap), contact sheet, and per-frame scores.
+- Local RapidOCR screen-text extraction with raw boxes/scores, reading-order line grouping, similar-screen deduplication, and `screen-text.md` + `timeline.md`.
+- Normalized metadata, coverage statistics, file SHA-256 manifest, README guide, optional `--keep-media` original audio/video, and `--no-visual` / `--no-ocr` lightweight modes.
+- `scripts/setup-extractor.ps1`, `requirements-extract.txt`, `VIDEO_EXTRACTOR.md`, and offline unit tests for extractor helpers.
+
+### Verified
+
+- Real Bilibili 01:16 part extracted end to end on CPU: 21 raw speech segments → 29 short cues, 99.5% speech coverage, 5 low-confidence segments flagged, 8 keyframes, 3 OCR screen segments, 1.35 MB pack; all relative links valid.
+
+### Notes
+
+- Generated `outputs/` packs are local-only and ignored by Git; they can contain copyrighted video frames and transcripts.
+- The extractor samples pictures and OCR does not preserve motion, tone, music, or every frame; it is a content index, not a substitute for watching the original.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
