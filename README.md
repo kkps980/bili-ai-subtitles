@@ -1,13 +1,15 @@
-# 本地视频工具：B站 AI 字幕 + 视频内容提取器
+# 本地视频工具：B站 AI 字幕 + 视频转文字
 
 仓库包含两个共用同一套本地语音模型/环境的工具：
 
 | 工具 | 做什么 | 入口 |
 | --- | --- | --- |
 | **B站 AI 字幕（v0.1.0）** | 给没有字幕的B站视频加一层自动生成、跟随播放的本地字幕；切换分P或下一个视频自动续接，不用刷新。 | `start-backend.bat` + 浏览器扩展 |
-| **视频内容提取器（v0.3.0）** | 给一个视频链接，生成**不摘要**的内容档案：完整语音转写（含词级时间、置信度）、关键屏幕画面、屏幕 OCR、**B站接口返回的全部弹幕原文及原始 protobuf**、元数据、覆盖范围；默认保留原始音视频流。 | `extract-video.bat` 或 `extract_video.py` |
+| **视频转文字（v0.4.0）** | 给一个视频链接，只生成**文字**：全部识别字幕的纯文本稿 `transcript.txt` 与 SRT/VTT 字幕文件；不保存音频、视频、图片或弹幕，不做摘要。 | `extract-video.bat` 或 `extract_video.py` |
 
-下文先介绍 **B站 AI 字幕扩展**；视频内容提取器有[单独的详细说明](VIDEO_EXTRACTOR.md)。
+下文先介绍 **B站 AI 字幕扩展**；视频转文字有[单独的详细说明](VIDEO_EXTRACTOR.md)。
+
+> **最省事的用法**：双击根目录的 `start-text-gui.bat`，会自动在浏览器打开本地页面 `http://127.0.0.1:8790/`。粘贴视频链接、点“开始转文字”，完成后全文直接显示在页面里，可以一键复制给 AI 或下载 TXT。页面只监听本机 `127.0.0.1`。
 
 > 非哔哩哔哩官方项目。仅供个人学习、无障碍观看等用途使用；请遵守B站用户协议和视频内容的版权要求，不要用本项目批量下载或传播受版权保护的视频、音频或字幕。
 
@@ -40,28 +42,41 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-backend.ps1
 
 `setup-backend.ps1` 会创建 `backend\.venv`、安装 `backend\requirements.txt`，再从 `hf-mirror.com` 直接下载 `Systran/faster-whisper-small` 的模型文件到 `backend\data\models\faster-whisper-small`（约 486MB），并逐个校验文件长度和 SHA-256。也可以分两步运行 `setup-backend.ps1` 与 `setup-model.ps1`。
 
-如果还要使用**视频内容提取器**（关键帧 + OCR + 全量弹幕），再运行一次：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup-extractor.ps1
-```
-
 然后双击 `extract-video.bat` 粘贴视频链接，或运行：
 
 ```powershell
 backend\.venv\Scripts\python.exe extract_video.py "https://www.bilibili.com/video/BV1cK4y1L7Am/?p=64"
 ```
 
-输出在 `outputs/<视频ID>/`，建议先看 `timeline.md`。详见 [VIDEO_EXTRACTOR.md](VIDEO_EXTRACTOR.md)。
+输出在 `outputs/<视频ID>/`，只会写入 `transcript.txt`（全部文字，纯文本，可直接复制给 AI）、`transcript.srt`、`transcript.vtt` 和一个很小的 `manifest.json`。音轨只在识别时临时下载，完成后删除，不保存到输出目录。详见 [VIDEO_EXTRACTOR.md](VIDEO_EXTRACTOR.md)。
 
-### 作为 DSH 插件使用（让其他会话也能调用）
+### 浏览器图形页面（推荐）
 
-`dsh-plugin/` 是一个 DeepSeek Harness 插件包（Host + Client）：给当前 DSH profile 的所有会话增加模型工具 **`extract_video_content`**，同时在 DSH **设置 → 视频提取器** 里增加一个可视化页面。插件本体很薄：校验参数、串行排队、调用本仓库的 `extract_video.py`。Agent 路径只把结果摘要和文件路径返回给模型，GUI 路径则显示进度和结果预览；两者共用同一个任务队列，都不会把全文/弹幕塞进模型上下文。
+双击 `start-text-gui.bat`，或运行：
+
+```powershell
+backend\.venv\Scripts\python.exe backend\videopack\webgui.py --open
+```
+
+它会在默认浏览器打开 `http://127.0.0.1:8790/`（只监听本机回环地址）：
+
+1. 粘贴单个视频链接，选择识别语言，点“开始转文字”。
+2. 页面实时显示阶段、进度、用时、运行日志，可取消。
+3. 完成后**全文直接展示在页面中**；点“复制全文”即可粘贴给 AI，也可以“下载 TXT”或打开输出文件夹。
+4. 右侧保留本次服务运行期间的最近转写列表，点击即可重新查看。
+
+页面无需联网加载外部脚本或字体，不依赖 DSH；关闭启动窗口（或按 `Ctrl+C`）即停止服务。任务和转写记录只保存在本机内存，服务停止后列表清空，但文字稿文件仍在 `outputs/` 中。
+
+![视频转文字浏览器页面](docs/video-to-text-gui.png)
+
+### 作为 DSH 插件或图形页面使用
+
+`dsh-plugin/` 是一个 DeepSeek Harness 插件包（Host + Client）：给当前 DSH profile 的所有会话增加模型工具 **`extract_video_content`**，同时在 DSH **设置 → 视频转文字** 里增加一个可视化页面。插件本体很薄：校验参数、串行排队、调用本仓库的 `extract_video.py`。Agent 路径返回文字稿与字幕文件路径和统计；GUI 路径则显示进度、日志、全文预览和一键复制全文；两者共用同一个任务队列。
 
 - 在 DSH 的插件管理页选择“添加插件/从本地目录安装”，目录选 `<repo>/dsh-plugin`；或让有插件管理工具的会话执行 `plugin_manager install_bundle` 指向该目录。
-- **直接点页面操作**：打开 DSH 设置，选择“视频提取器”。粘贴链接、选择语言/画面/弹幕/保留原始媒体等选项，点“开始提取”；页面显示当前阶段、进度、用时和可展开日志，完成后显示统计、提示和输出路径，并可切页预览时间线、逐字稿、弹幕、屏幕文字和关键帧总览。页面有“打开输出文件夹”和“复制输出路径”按钮。
-- 安装后在一个新会话里直接说：“用 extract_video_content 提取这个视频链接：https://…” 即可。也可以显式指定 `language`、`includeVisual`、`includeOcr`、`includeDanmaku`、`keepMedia`、`videoHeight`、`maxFrames`、`outputDir`。
-- 插件把任务输出放到 `outputs/<视频ID>/`（默认保留原始媒体流，可关闭），返回 `timeline.md`、`transcript.md`、`danmaku.md`、`README.md`、`manifest.json` 的绝对路径。
+- **直接点页面操作**：打开 DSH 设置，选择“视频转文字”。粘贴链接、选择识别语言，点“开始转文字”；页面显示当前阶段、进度、用时和可展开日志。完成后显示字幕/字符/时长/低置信统计、输出路径，并可预览纯文字稿、一键“复制全文”、打开输出文件夹。
+- 安装后在一个新会话里直接说：“用 extract_video_content 把这条视频转成文字：https://…” 即可。工具参数只有 `url` 和 `language`，不再有画面、弹幕或保存媒体选项。
+- 插件把任务输出放到 `outputs/<视频ID>/`，只写 `transcript.txt`、`transcript.srt`、`transcript.vtt`、`manifest.json` 这 4 个很小的文字/JSON 文件；音频仅在识别时临时使用，完成后删除。
 - 运行前提：本仓库位于插件的父目录，且 `backend\.venv` 与模型已安装；若把插件搬到别处，在插件配置里设置 `projectDir`（可选 `pythonPath`）。详细说明见 [dsh-plugin/README.md](dsh-plugin/README.md)。
 - 由于要跑本地 CPU 语音识别，工具调用会等待完成，可能需要几十秒到数分钟；同一插件的多个调用会在本机串行执行，避免多个会话同时抢 CPU。
 
@@ -145,27 +160,27 @@ backend/
   bilibili.py              URL 规范化与 yt-dlp 音轨下载
   asr.py                   faster-whisper 懒加载与逐窗口生成
   captioner.py             字幕拆分、时间轴整理、SRT/VTT
-  videopack/                视频内容提取器
-    source.py               yt-dlp 探测、音轨/视频流下载、元数据清洗
+  videopack/                视频转文字
+    source.py               yt-dlp 探测、临时音轨下载、元数据清洗
     transcribe.py           完整 ASR、原始段/词级/置信度
-    visuals.py              PyAV 关键帧采样、RapidOCR、屏幕段、总览图
-    report.py               timeline/transcript/manifest 等写入
-    cli.py                  提取流程编排与命令行
+    report.py               transcript.txt / SRT / VTT / manifest 写入
+    cli.py                  转文字流程编排、临时音频清理
   tests/                   单元测试 + 可选的后端 Origin 在线检查
   requirements.txt
-extract_video.py            视频内容提取器入口
+extract_video.py            视频转文字入口
 extract-video.bat           双击入口：提示输入链接并打开输出目录
-requirements-extract.txt    提取器的额外依赖（RapidOCR/OpenCV）
-VIDEO_EXTRACTOR.md          提取器详细说明、输出结构与限制
+VIDEO_EXTRACTOR.md          视频转文字详细说明、输出结构与限制
 scripts/
   setup-backend.ps1        建 venv、装依赖、下载模型
   setup-model.ps1          从 hf-mirror 直连下载并校验模型
-  setup-extractor.ps1       安装提取器额外依赖
 start-backend.bat          启动本地后端
+start-text-gui.bat         启动本地浏览器 GUI 并打开页面（127.0.0.1:8790）
 tests/
   e2e_extension.py         可选的 Playwright 真实B站页面端到端测试
   check_ui.py              可选的扩展弹窗/设置页冒烟测试
-dsh-plugin/                 可选的 DSH 插件：注册 extract_video_content 工具，并提供“设置 → 视频提取器”GUI 页面
+dsh-plugin/                 可选的 DSH 插件：注册 extract_video_content 工具，并提供“设置 → 视频转文字”GUI 页面
+backend/videopack/webgui.py 本地浏览器 GUI 的 HTTP 服务与任务队列
+backend/videopack/webui/    GUI 前端：index.html / styles.css / app.js / icon.svg
 ```
 
 运行数据默认在 `backend/data/`：`models/` 是模型，`cache/` 是字幕缓存，`work/` 是临时音轨（任务结束自动清理），`logs/` 是日志。整个目录都被 `.gitignore` 排除；**不要提交到仓库**。
@@ -221,7 +236,7 @@ cd backend
 .venv\Scripts\python.exe -m unittest discover -s tests -q
 ```
 
-`test_core.py` 是 8 个纯单元测试；`test_videopack.py` 覆盖提取器的 OCR 行聚合、屏幕去重、置信标记、元数据清洗与 Markdown 渲染；`test_server_security.py` 需要后端正在 127.0.0.1:8765 运行，否则会自动跳过。
+`test_core.py` 是 8 个纯单元测试；`test_videopack.py` 覆盖置信标记、元数据清洗、纯文字稿/SRT/VTT 输出与仅输出文本的约束；`test_server_security.py` 需要后端正在 127.0.0.1:8765 运行，否则会自动跳过。
 
 可选的浏览器端到端测试：
 
@@ -243,5 +258,4 @@ backend\.venv\Scripts\python.exe tests\e2e_extension.py
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) 和 [CTranslate2](https://github.com/OpenNMT/CTranslate2)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - [FastAPI](https://fastapi.tiangolo.com/) / [Uvicorn](https://www.uvicorn.org/)
-- [RapidOCR](https://github.com/RapidAI/RapidOCR)（本地屏幕文字识别）
 - 以及 Whisper 和 `Systran/faster-whisper-small` 模型作者

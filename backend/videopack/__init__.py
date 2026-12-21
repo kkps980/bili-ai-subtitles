@@ -1,5 +1,5 @@
-"""Video Content Extractor: build a traceable, low-loss content pack from a video URL."""
+"""Video-to-text extractor: save only the spoken transcript and subtitle files."""
 from __future__ import annotations
 
-__version__ = "0.3.0"
-PACK_SCHEMA = "video-content-pack/1"
+__version__ = "0.4.0"
+TEXT_SCHEMA = "video-text-transcript/1"

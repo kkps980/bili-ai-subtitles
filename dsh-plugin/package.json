@@ -1,8 +1,8 @@
 {
   "name": "dsh-video-content-extractor",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Adds extract_video_content plus a visual settings page: turn one video link into a local raw content pack (transcript, danmaku, keyframes, OCR, media).",
+  "description": "Adds extract_video_content plus a visual video-to-text page: save only the spoken transcript and subtitle files, never audio, video, images or danmaku.",
   "type": "module",
   "exports": {
     ".": "./index.js",

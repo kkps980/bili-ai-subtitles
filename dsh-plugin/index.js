@@ -26,12 +26,12 @@ const OUTPUT_CAP = 400_000
 const MAX_LOGS = 160
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
-const ARTIFACT_EXTENSIONS = new Set(['.md', '.json', '.srt', '.vtt', '.jpg', '.jpeg', '.png', '.webp', '.txt'])
+const ARTIFACT_EXTENSIONS = new Set(['.txt', '.srt', '.vtt', '.json'])
 const LANGUAGES = ['zh', 'auto', 'en', 'ja', 'ko']
 
 let queueTail = Promise.resolve()
 
-function abortError(message = '视频内容提取已取消。') {
+function abortError(message = '视频转文字已取消。') {
   const error = new Error(message)
   error.name = 'AbortError'
   return error
@@ -102,7 +102,7 @@ function resolveProjectDir(config) {
     }
   }
   throw new Error(
-    '找不到视频提取项目（extract_video.py）。请把本插件放在 bili-ai-subtitles 仓库的 dsh-plugin 子目录，'
+    '找不到视频转文字项目（extract_video.py）。请把本插件放在 bili-ai-subtitles 仓库的 dsh-plugin 子目录，'
     + '在插件配置里设置 projectDir，或设置环境变量 BILI_AI_SUBTITLES_DIR。',
   )
 }
@@ -120,14 +120,9 @@ function resolvePython(projectDir, config) {
     if (existsSync(file)) return file
   }
   throw new Error(
-    '找不到视频提取器的 Python 环境。请先运行 bili-ai-subtitles/scripts/setup-backend.ps1 '
-    + '和 scripts/setup-extractor.ps1，或在插件配置里设置 pythonPath。',
+    '找不到视频转文字工具的 Python 环境。请先运行 bili-ai-subtitles/scripts/setup-backend.ps1，'
+    + '或在插件配置里设置 pythonPath。',
   )
-}
-
-function clampInteger(value, fallback, minimum, maximum) {
-  if (!Number.isFinite(value)) return fallback
-  return Math.min(maximum, Math.max(minimum, Math.floor(value)))
 }
 
 function normalizeOptions(input) {
@@ -135,30 +130,11 @@ function normalizeOptions(input) {
   const url = typeof input.url === 'string' ? input.url.trim() : ''
   if (!url || url.length > 2048) throw new Error('请填写不超过 2048 个字符的视频链接。')
   const language = LANGUAGES.includes(input.language) ? input.language : 'zh'
-  const outputDir = typeof input.outputDir === 'string' && input.outputDir.trim() ? input.outputDir.trim() : undefined
-  if (outputDir && (outputDir.length > 500 || outputDir.includes('\0'))) throw new Error('outputDir 包含无效字符或过长。')
-  return {
-    url,
-    language,
-    includeVisual: input.includeVisual !== false,
-    includeOcr: input.includeOcr !== false,
-    includeDanmaku: input.includeDanmaku !== false,
-    keepMedia: input.keepMedia !== false,
-    videoHeight: clampInteger(input.videoHeight, 720, 144, 2160),
-    maxFrames: clampInteger(input.maxFrames, 60, 2, 1000),
-    ...(outputDir ? { outputDir } : {}),
-  }
+  return { url, language }
 }
 
 function buildCliArgs(options, projectDir) {
-  const list = [path.join(projectDir, 'extract_video.py'), options.url, '--language', options.language]
-  if (!options.includeVisual) list.push('--no-visual')
-  else if (!options.includeOcr) list.push('--no-ocr')
-  if (!options.includeDanmaku) list.push('--no-danmaku')
-  if (!options.keepMedia) list.push('--no-media')
-  list.push('--video-height', String(options.videoHeight), '--max-frames', String(options.maxFrames))
-  if (options.outputDir) list.push('--out', path.resolve(projectDir, options.outputDir))
-  return list
+  return [path.join(projectDir, 'extract_video.py'), options.url, '--language', options.language]
 }
 
 function appendCapped(current, chunk) {
@@ -214,7 +190,7 @@ function runProcess(python, cliArgs, cwd, signal, hooks = {}) {
         finish(reject, abortError())
       } else {
         const detail = (stderr.trim() || stdout.trim() || `退出码 ${code}`).slice(-3000)
-        finish(reject, new Error(`视频内容提取失败：${detail}`))
+        finish(reject, new Error(`视频转文字失败：${detail}`))
       }
     })
   })
@@ -226,38 +202,25 @@ function parseOutputDir(stdout) {
     const match = line.match(/^\s*输出目录:\s*(.+?)\s*$/u)
     if (match) found = match[1].trim()
   }
-  if (!found) throw new Error('提取命令已结束，但输出里没有“输出目录”。')
+  if (!found) throw new Error('转写命令已结束，但输出里没有“输出目录”。')
   return path.resolve(found)
 }
 
 function summarizeManifest(manifest, outputDir) {
   const transcript = manifest.transcript || {}
-  const visuals = manifest.visuals || {}
-  const danmaku = manifest.danmaku || {}
-  const warnings = []
-  if (visuals.ocrError) warnings.push(String(visuals.ocrError))
-  for (const warning of danmaku.warnings || []) warnings.push(String(warning))
-  if (danmaku.error && !danmaku.skipped) warnings.push(`弹幕未获取：${danmaku.error}`)
-  const shortfall = Number(danmaku.apiCountShortfall)
-  if (danmaku.available && Number.isFinite(shortfall) && shortfall > 0) {
-    warnings.push(`B站弹幕接口只返回了 ${danmaku.uniqueCount} 条，而当前分P接口声明 ${danmaku.apiReportedCount} 条（差额 ${shortfall}：常见于匿名请求上限、历史池或已删除弹幕）。`)
-  }
   return {
     ok: true,
     title: String(manifest.source?.title || ''),
     outputDir,
-    timeline: path.join(outputDir, 'timeline.md'),
-    transcript: path.join(outputDir, 'transcript.md'),
-    danmaku: path.join(outputDir, 'danmaku.md'),
-    readme: path.join(outputDir, 'README.md'),
+    transcript: path.join(outputDir, 'transcript.txt'),
+    subtitles: path.join(outputDir, 'transcript.srt'),
+    vtt: path.join(outputDir, 'transcript.vtt'),
     manifest: path.join(outputDir, 'manifest.json'),
     cues: Number(transcript.cueCount || 0),
+    characters: Number(transcript.characterCount || 0),
     lowConfidenceSegments: Number(transcript.lowConfidenceSegmentCount || 0),
-    keyframes: Number(visuals.keyframeCount || 0),
-    screenSegments: Number(visuals.screenSegmentCount || 0),
-    danmakuUnique: Number(danmaku.uniqueCount || 0),
-    danmakuApiReported: Number(danmaku.apiReportedCount || 0),
-    warnings: warnings.slice(0, 20),
+    durationSeconds: Number(manifest.source?.duration || transcript.duration || 0),
+    language: String(transcript.languageDetected || ''),
   }
 }
 
@@ -273,34 +236,25 @@ function interpretCliLine(job, rawLine) {
     if (stage) job.stage = stage
   }
   let match
-  if ((match = line.match(/^(\d)\/5\s+(.+)$/u))) {
+  if ((match = line.match(/^(\d)\/4\s+(.+)$/u))) {
     const step = Number(match[1])
-    const labels = { 1: '读取信息与弹幕', 2: '下载音轨', 3: '语音识别', 4: '下载视频流', 5: '画面与 OCR' }
+    const labels = { 1: '读取视频信息', 2: '下载临时音轨', 3: '语音转写', 4: '写入文字稿' }
     job.stage = labels[step] || match[2]
-    const base = { 1: 1, 2: 5, 3: 15, 4: 65, 5: 78 }[step] || 0
+    const base = { 1: 1, 2: 5, 3: 15, 4: 97 }[step] || 0
     job.progress = Math.max(job.progress, base)
     return
   }
-  if (line.includes('获取B站弹幕')) return advance(1, '读取B站弹幕')
   if (line.includes('正在加载语音模型')) return advance(15, '加载语音模型')
   if ((match = line.match(/下载音轨\s+(\d+)%/u))) return advance(5 + 10 * Number(match[1]) / 100, '下载音轨')
   if ((match = line.match(/识别进度\s+(\d+):(\d+)\s*\/\s*(\d+):(\d+)/u))) {
     const done = Number(match[1]) * 60 + Number(match[2])
     const total = Number(match[3]) * 60 + Number(match[4])
-    return advance(15 + 50 * (total > 0 ? Math.min(1, done / total) : 0), '语音识别')
+    return advance(15 + 80 * (total > 0 ? Math.min(1, done / total) : 0), '语音转写')
   }
-  if ((match = line.match(/下载视频\s+(\d+)%/u))) return advance(65 + 13 * Number(match[1]) / 100, '下载视频流')
-  if ((match = line.match(/扫描画面\s+(\d+):(\d+)\s*\/\s*(\d+):(\d+).*保留\s+(\d+)\s+帧/u))) {
-    const done = Number(match[1]) * 60 + Number(match[2])
-    const total = Number(match[3]) * 60 + Number(match[4])
-    return advance(78 + 10 * (total > 0 ? Math.min(1, done / total) : 0), '抽取关键帧')
-  }
-  if ((match = line.match(/OCR\s+(\d+)\/(\d+)\s+帧/u))) {
-    return advance(88 + 9 * Number(match[1]) / Math.max(1, Number(match[2])), '屏幕 OCR')
-  }
-  if (line.includes('写入内容包')) return advance(97, '写入内容包')
-  if (line.includes('提取完成')) return advance(99, '完成')
-  if (line.startsWith('[提示]') || line.startsWith('[警告]') || line.startsWith('[弹幕提示]')) {
+  if (line.includes('语音转写完成')) return advance(95, '转写完成')
+  if (line.includes('写入文字稿')) return advance(97, '写入文字稿')
+  if (line.includes('转写完成')) return advance(99, '完成')
+  if (line.startsWith('[提示]') || line.startsWith('[警告]')) {
     job.warnings.push(line.slice(0, 1000))
     if (job.warnings.length > 20) job.warnings.shift()
   }
@@ -335,13 +289,6 @@ function snapshotJob(job, { includeLogs = true } = {}) {
     url: job.options.url,
     options: {
       language: job.options.language,
-      includeVisual: job.options.includeVisual,
-      includeOcr: job.options.includeOcr,
-      includeDanmaku: job.options.includeDanmaku,
-      keepMedia: job.options.keepMedia,
-      videoHeight: job.options.videoHeight,
-      maxFrames: job.options.maxFrames,
-      outputDir: job.options.outputDir,
     },
     createdAt: job.createdAt,
     startedAt: job.startedAt,
@@ -425,7 +372,7 @@ class ExtractorJobManager {
       try {
         manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
       } catch (error) {
-        throw new Error(`提取完成，但无法读取输出清单 ${manifestPath}：${error.message}`)
+        throw new Error(`转写完成，但无法读取输出清单 ${manifestPath}：${error.message}`)
       }
       result = summarizeManifest(manifest, outputDir)
       job.outputDir = outputDir
@@ -433,7 +380,7 @@ class ExtractorJobManager {
       job.state = 'done'
       job.stage = '完成'
       job.progress = 100
-      job.message = '提取完成'
+      job.message = '转写完成'
       job.finishedAt = Date.now()
       return result
     } catch (error) {
@@ -451,7 +398,7 @@ class ExtractorJobManager {
     } else {
       job.state = 'error'
       job.stage = '失败'
-      const message = error?.message ? String(error.message) : '视频内容提取失败。'
+      const message = error?.message ? String(error.message) : '视频转文字失败。'
       job.error = message.slice(-3000)
       job.message = job.error.split('\n')[0].slice(0, 500)
     }
@@ -677,26 +624,22 @@ function outputSchema() {
     type: 'object',
     additionalProperties: false,
     required: [
-      'ok', 'title', 'outputDir', 'timeline', 'transcript', 'danmaku', 'readme', 'manifest',
-      'cues', 'lowConfidenceSegments', 'keyframes', 'screenSegments', 'danmakuUnique',
-      'danmakuApiReported', 'warnings',
+      'ok', 'title', 'outputDir', 'transcript', 'subtitles', 'vtt', 'manifest',
+      'cues', 'characters', 'lowConfidenceSegments', 'durationSeconds', 'language',
     ],
     properties: {
       ok: { type: 'boolean' },
       title: { type: 'string' },
       outputDir: { type: 'string' },
-      timeline: { type: 'string' },
       transcript: { type: 'string' },
-      danmaku: { type: 'string' },
-      readme: { type: 'string' },
+      subtitles: { type: 'string' },
+      vtt: { type: 'string' },
       manifest: { type: 'string' },
       cues: { type: 'integer' },
+      characters: { type: 'integer' },
       lowConfidenceSegments: { type: 'integer' },
-      keyframes: { type: 'integer' },
-      screenSegments: { type: 'integer' },
-      danmakuUnique: { type: 'integer' },
-      danmakuApiReported: { type: 'integer' },
-      warnings: { type: 'array', items: { type: 'string' } },
+      durationSeconds: { type: 'number' },
+      language: { type: 'string' },
     },
   }
 }
@@ -717,40 +660,6 @@ function parameterSchema() {
         default: 'zh',
         description: '语音识别语言，默认 zh（中文）。外语视频可设 auto 或对应语言。',
       },
-      includeVisual: {
-        type: 'boolean',
-        default: true,
-        description: '是否下载视频流、提取关键帧并做 OCR。false 会更快，只做语音转写和弹幕（--no-visual）。',
-      },
-      includeOcr: {
-        type: 'boolean',
-        default: true,
-        description: '画面提取时是否做屏幕 OCR。false 仍保留关键帧截图但跳过 OCR（--no-ocr）。',
-      },
-      includeDanmaku: {
-        type: 'boolean',
-        default: true,
-        description: 'B站普通视频是否抓取接口返回的全部弹幕原文与原始 protobuf（--no-danmaku 跳过）。',
-      },
-      keepMedia: {
-        type: 'boolean',
-        default: true,
-        description: '是否保留下载的原始音视频流到输出包的 media/（false 相当于 --no-media，省空间）。',
-      },
-      videoHeight: {
-        type: 'integer',
-        default: 720,
-        description: '下载/保留视频流的高度上限，默认 720（p）；小字教程可试 1080。',
-      },
-      maxFrames: {
-        type: 'integer',
-        default: 60,
-        description: '最多保留的关键帧数，默认 60。',
-      },
-      outputDir: {
-        type: 'string',
-        description: '可选输出目录（绝对路径，或相对 bili-ai-subtitles 项目根目录）；必须不存在或为空。默认写到项目 outputs/<视频ID>/，已存在时自动加后缀。',
-      },
     },
   }
 }
@@ -760,29 +669,25 @@ function makeTool(jobs) {
     name: TOOL_NAME,
     host: 'independent',
     description:
-      '把一个视频链接提取成本地“原始内容档案”，不做摘要。保留完整带时间戳语音转写（含词级置信度）、'
-      + '关键帧截图与屏幕 OCR、B站接口返回的全部弹幕原文及原始 protobuf、元数据，并默认保留下载的原始音视频流。'
-      + '适合用户想完整拿走视频内容、保留上下文或后续自行分析时使用；不想丢弹幕和画面文字就优先用这个工具。'
-      + '调用会等待提取完成，CPU 识别通常需要几十秒到数分钟；完成后返回输出目录与关键文件路径。'
-      + '用户也可以用同一个插件的“设置 → 视频提取器”图形页面做同样的事。'
-      + '只支持单个视频链接；直播、播放列表、付费或受 DRM 限制的内容不支持。弹幕受B站接口上限影响时会如实报告差额。',
+      '把一个视频链接转为可读的本地文字稿（不做摘要，不保存音频、视频、图片或弹幕）。'
+      + '下载音轨只用于本地 faster-whisper 语音识别，识别后立即删除；'
+      + '输出目录只写 transcript.txt（纯文字，适合直接阅读或粘贴给 AI）、transcript.srt、transcript.vtt 和一个很小的 manifest.json。'
+      + '调用会等待转写完成，CPU 通常需要几十秒到数分钟；完成后返回输出目录、文字稿路径与计数。'
+      + '用户也可以用同一个插件的“设置 → 视频转文字”图形页面做同样的事。'
+      + '只支持单个视频链接；直播、播放列表、付费或受 DRM 限制的内容不支持。',
     parameters: parameterSchema(),
     output: {
       schema: outputSchema(),
       render(_args, value) {
         const lines = [
-          `已生成视频内容档案（未生成摘要）：${value.title}`,
+          `已把视频转成文字稿（未生成摘要，未保存音视频）：${value.title}`,
           `输出目录：${value.outputDir}`,
-          `- 语音：${value.cues} 条短字幕；低置信 ${value.lowConfidenceSegments} 段`,
-          `- 画面：${value.keyframes} 张关键帧；${value.screenSegments} 个 OCR 屏幕段`,
-          `- B站弹幕：${value.danmakuUnique} 条已保存（当前分P接口声明 ${value.danmakuApiReported} 条）`,
-          `主要文件：timeline=${value.timeline}`,
-          `其他入口：readme=${value.readme}；transcript=${value.transcript}；danmaku=${value.danmaku}；manifest=${value.manifest}`,
+          `- ${value.cues} 条字幕，${value.characters} 个字符，低置信 ${value.lowConfidenceSegments} 段`,
+          `纯文字稿：${value.transcript}`,
+          `字幕文件：${value.subtitles}；${value.vtt}`,
+          `清单：${value.manifest}`,
         ]
-        if (value.warnings.length) {
-          lines.push('提示：')
-          for (const warning of value.warnings) lines.push(`- ${warning}`)
-        }
+        if (value.lowConfidenceSegments > 0) lines.push('提示：有低置信段，建议核对文字稿或回看原视频。')
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
@@ -793,7 +698,7 @@ function makeTool(jobs) {
       try {
         job = jobs.start(args)
       } catch (error) {
-        throw new Error(error?.message || '视频内容提取失败。')
+        throw new Error(error?.message || '视频转文字失败。')
       }
       const onAbort = () => { jobs.cancel(job.id) }
       if (exec?.signal) {
@@ -804,7 +709,7 @@ function makeTool(jobs) {
         const finished = await job.done
         if (finished.state === 'done' && finished.result) return finished.result
         if (finished.state === 'cancelled') throw abortError()
-        throw new Error(finished.error || '视频内容提取失败。')
+        throw new Error(finished.error || '视频转文字失败。')
       } finally {
         exec?.signal?.removeEventListener('abort', onAbort)
       }

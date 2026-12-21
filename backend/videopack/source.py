@@ -1,4 +1,4 @@
-"""Source metadata and media downloads via yt-dlp."""
+"""Source metadata and temporary audio download via yt-dlp."""
 from __future__ import annotations
 
 import re
@@ -188,26 +188,4 @@ def download_audio(url: str, work_dir: Path, on_progress: ProgressCallback | Non
         )
     except VideoPackError as exc:
         raise VideoPackError(str(exc) + "（部分网站需要系统安装 ffmpeg）") from exc
-    return path
-
-
-def download_video(
-    url: str,
-    work_dir: Path,
-    *,
-    max_height: int = 720,
-    on_progress: ProgressCallback | None = None,
-) -> Path:
-    """Download a video-only (preferred) stream for visual sampling.
-
-    PyAV reads video frames directly, so no ffmpeg executable is needed for
-    the common single-file DASH/MP4 case. If the site only offers combined
-    files we pick one instead of asking yt-dlp to merge streams.
-    """
-    h = max(144, int(max_height))
-    fmt = (
-        f"bv*[height<= {h}][ext=mp4]/bv*[height<= {h}]/"
-        f"b[height<= {h}][ext=mp4]/b[height<= {h}]/best[height<= {h}]/best"
-    ).replace("<= ", "<=")
-    path, _ = _download(url, work_dir, fmt, "video", on_progress)
     return path

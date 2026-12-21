@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
-title Video Content Extractor
+title Video to Text
 set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
 cd /d "%~dp0"
@@ -26,7 +26,7 @@ if "%~1"=="" (
 
 if errorlevel 1 (
   echo.
-  echo Extraction failed. Read the message above.
+  echo Transcription failed. Read the message above.
   pause
 )
 endlocal

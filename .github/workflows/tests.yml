@@ -46,5 +46,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check dsh-plugin/client.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check backend/videopack/webui/app.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node dsh-plugin/smoke-test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

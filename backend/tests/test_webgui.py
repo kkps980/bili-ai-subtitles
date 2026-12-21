@@ -1,0 +1,69 @@
+"""Offline checks for the standalone browser GUI server helpers."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKEND = ROOT / "backend"
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+from videopack.webgui import _interpret_line, _summarize_manifest, _validate_url_and_language
+
+
+class WebGuiProgressTests(unittest.TestCase):
+    def test_progress_stage_and_log_are_updated(self):
+        job = {"logs": [], "warnings": [], "progress": 0.0, "stage": "", "message": ""}
+        _interpret_line(job, "3/4 本地语音识别（faster-whisper，CPU）…")
+        self.assertEqual(job["stage"], "语音转写")
+        _interpret_line(job, "  识别进度 00:10 / 01:16")
+        self.assertGreater(job["progress"], 15)
+        self.assertLess(job["progress"], 95)
+        _interpret_line(job, "  语音转写完成: 3 个语音段 → 4 条短字幕")
+        self.assertGreaterEqual(job["progress"], 95)
+        _interpret_line(job, "4/4 写入文字稿…")
+        self.assertEqual(job["stage"], "写入文字稿")
+        self.assertGreaterEqual(job["progress"], 97)
+        self.assertIn("写入文字稿", job["message"])
+        self.assertTrue(job["logs"])
+
+
+class WebGuiManifestTests(unittest.TestCase):
+    def test_summary_contains_only_text_outputs(self):
+        manifest = {
+            "source": {"title": "演示视频", "duration": 12.0},
+            "transcript": {
+                "cueCount": 3, "characterCount": 17, "lowConfidenceSegmentCount": 1,
+                "languageDetected": "zh", "duration": 12.0,
+            },
+        }
+        out = Path("E:/example/outputs/demo")
+        summary = _summarize_manifest(manifest, out)
+        self.assertEqual(summary["cues"], 3)
+        self.assertEqual(summary["characters"], 17)
+        self.assertEqual(summary["lowConfidenceSegments"], 1)
+        self.assertEqual(summary["durationSeconds"], 12.0)
+        self.assertEqual(summary["transcript"], str(out / "transcript.txt"))
+        self.assertEqual(summary["subtitles"], str(out / "transcript.srt"))
+        self.assertEqual(summary["vtt"], str(out / "transcript.vtt"))
+        self.assertNotIn("keyframes", summary)
+        self.assertNotIn("danmaku", summary)
+        self.assertNotIn("mediaFiles", summary)
+
+
+class WebGuiInputTests(unittest.TestCase):
+    def test_accepts_url_and_language(self):
+        self.assertEqual(_validate_url_and_language(" https://example.com/v ", "auto"), ("https://example.com/v", "auto"))
+        self.assertEqual(_validate_url_and_language("https://example.com/v", "xx")[1], "zh")
+
+    def test_rejects_empty_and_oversized_url(self):
+        with self.assertRaises(ValueError):
+            _validate_url_and_language("   ", "zh")
+        with self.assertRaises(ValueError):
+            _validate_url_and_language("https://example.com/" + "a" * 2100, "zh")
+
+
+if __name__ == "__main__":
+    unittest.main()

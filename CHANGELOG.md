@@ -2,15 +2,32 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-21
+
+### Changed
+
+- **The extractor is now text-only (视频转文字).** It downloads an audio track only to a temporary work folder for local `faster-whisper` recognition and deletes it afterwards. Output contains only `transcript.txt` (all recognized cues, plain text for reading or pasting into an AI), `transcript.srt`, `transcript.vtt`, and a small `manifest.json` with counts and hashes. No audio, video, keyframes, images, OCR, danmaku, raw ASR JSON or README are saved.
+- The CLI drops `--no-visual`, `--no-ocr`, `--no-danmaku`, `--no-media`, `--keep-media`, `--video-height`, `--max-frames`, `--sample-interval`, `--max-gap` and `--scene-threshold`. Options are now only `--out`, `--language`, `--model`, `--threads`, `--open`; default output volume drops from MBs to a few KB.
+- The startup, progress and completion messages describe four stages: read metadata → temporary audio → local transcription → write text. Manifest schema is `video-text-transcript/1`.
+- DSH tool `extract_video_content` parameters are now only `url` and `language`. It returns the transcript/SRT/VTT paths plus cue, character, duration and low-confidence counts. `projectDir` and `pythonPath` plugin config remain supported.
 
 ### Added
 
-- **DSH plugin bundle** in `dsh-plugin/`: registers the `extract_video_content` tool for every session in the installed DeepSeek Harness profile.
-- The plugin wraps the local `extract_video.py` (no duplicated model/environment), validates arguments, queues CPU-heavy jobs serially, passes cancellation to the Python child process, and returns a bounded summary plus absolute paths. Optional config: `projectDir`, `pythonPath`.
-- Localized display metadata (English/Chinese), an original SVG icon, a plugin README, and an offline Node smoke test. Installed and exercised in DSH `0.3.0-rc.4` on 2026-12-21: the tool completed a real P64 extraction through a session call and returned the output paths/counts.
-- **Visual GUI page** under DSH Settings → 视频提取器 / Video extractor: URL and option form, live stage/percentage/elapsed/log feedback, cancel, recent tasks, result stats and warnings, copy/open-output actions, and tabs to preview timeline, transcript, danmaku, screen text and the keyframe contact sheet. The GUI and tool share one in-process job manager and serial queue.
-- Local authenticated HTTP API for the GUI (`/plugins/video-content-extractor/api`), with job snapshots, cancellation, artifact preview whitelist and path-traversal protection. The Host now requires `webServer` in addition to `tools`.
+- **Standalone local browser GUI** (`start-text-gui.bat`, `backend/videopack/webgui.py`, `backend/videopack/webui/`): paste a video URL at `http://127.0.0.1:8790/`, watch stage/progress/elapsed/run log, cancel, then read the complete transcript rendered directly in the page. Includes copy-full-text, download TXT, copy path, open output folder, recent in-memory tasks, light/dark CSS and narrow-screen layout. The stdlib-only server binds only `127.0.0.1`, rejects cross-origin POSTs, runs one job at a time, and serves only generated text/JSON artifacts.
+- **DSH plugin bundle** in `dsh-plugin/`: registers `extract_video_content` for every session, and a **Video to text** visual page under DSH Settings (`视频转文字`): URL and language form, live stage/percentage/elapsed/log feedback, cancel, recent tasks, stats, copy path, open output folder, and an in-page plain-text preview with **copy full text**. The GUI and tool share one in-process job manager and serial queue.
+- Local authenticated HTTP API for the GUI (`/plugins/video-content-extractor/api`), with job snapshots, cancellation, text-artifact preview whitelist and path-traversal protection. The Host requires `webServer` in addition to `tools`.
+- Localized display metadata (English/Chinese), an original SVG icon, a plugin README, and an offline Node smoke test. Installed and reloaded in DSH `0.3.0-rc.4` on 2026-12-21.
+
+### Removed
+
+- `backend/videopack/visuals.py`, `backend/videopack/danmaku.py`, `requirements-extract.txt`, `scripts/setup-extractor.ps1`, RapidOCR/OpenCV/Pillow/Shapely/pyclipper dependencies, the old multi-file report writers, and their OCR/danmaku tests.
+- Old generated outputs and optional test/developer caches were cleaned from the working machine (media packs, `.browsers`, pip cache, old benchmark temp). They are reproducible/ignored and not in the repository.
+
+### Verified
+
+- Unit tests cover confidence flags, metadata filtering, text-only file inventory, plain text/SRT/VTT content, schema fields, and absence of media/visual/danmaku artifacts.
+- Standalone browser GUI was driven with headless Chromium at 1400px, 1100px dark mode and 430px mobile width: initial page → URL submit → queued/running progress/log → completed transcript → copy full text; zero console/page errors and no horizontal overflow. Real P64 test output: 29 short cues / 368 characters (396 with line breaks) / 01:16 duration / 5 low-confidence segments; only text files written.
+- DSH `extract_video_content` tool call was repeated after the text-only update and returned the new transcript.txt / SRT / VTT paths plus counts.
 
 ## [0.3.0] - 2026-12-21
 

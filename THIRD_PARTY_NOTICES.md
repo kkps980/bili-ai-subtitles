@@ -28,23 +28,6 @@ Transitive dependencies (for example `httpx2`, `hf-xet`, `protobuf`, `flatbuffer
 `annotated-types`, `typing-extensions`, `anyio`, `h11`) remain under their own
 respective licenses in the distribution metadata.
 
-## Video content extractor dependencies
-
-Installed by `scripts/setup-extractor.ps1` / `requirements-extract.txt` (optional for users who only run the subtitle extension):
-
-| Package | Version used | License | Project |
-| --- | --- | --- | --- |
-| rapidocr-onnxruntime | 1.4.4 | Apache-2.0 | https://github.com/RapidAI/RapidOCR |
-| OpenCV Python (`opencv-python`) | 5.1.0.95 | Apache-2.0 | https://github.com/opencv/opencv-python |
-| Pillow | 13.0.0 | MIT-CMU | https://github.com/python-pillow/Pillow |
-| Shapely | 2.2.0 | BSD-3-Clause | https://github.com/shapely/shapely |
-| pyclipper | 1.4.0 | MIT | https://github.com/fonttools/pyclipper |
-| six | 1.17.0 | MIT | https://github.com/benjaminp/six |
-
-RapidOCR's Python wheel bundles its own ONNX OCR models. `PyAV`, NumPy,
-onnxruntime and yt-dlp used by the extractor are already listed in the runtime
-table above.
-
 ## Speech model
 
 - **Systran/faster-whisper-small** — the model card declares MIT

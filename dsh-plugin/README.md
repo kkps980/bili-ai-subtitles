@@ -1,21 +1,24 @@
-# DSH plugin: video content extractor
+# DSH plugin: video to text
 
-This directory is a **DeepSeek Harness plugin bundle** (Host + Client) for the Video Content Extractor. It adds:
+This directory is a **DeepSeek Harness plugin bundle** (Host + Client) for the local Video-to-Text tool. It adds:
 
 - the model-facing tool `extract_video_content` to every session in the installed DSH profile;
-- a visual settings page under **Settings → 视频提取器 / Video extractor**.
+- a visual settings page under **Settings → 视频转文字 / Video to text**.
+
+The repository also ships a standalone browser GUI (input a URL, read/copy the transcript in the page) via `start-text-gui.bat` at `http://127.0.0.1:8790/`. Use that if you do not want to open DSH Settings.
 
 ## What it does
 
-Any DSH session can pass a single video URL to the tool. The tool runs this repository's local Python extractor and returns the output directory plus the main file paths and counts. It does not generate a summary.
+Give it one video URL. It downloads only the audio for local `faster-whisper` speech recognition, then deletes that temporary audio. The output directory receives **text only**:
 
-- Full timestamped speech transcript with per-word confidence and low-confidence flags
-- Every Bilibili danmaku entry returned by the web API, plus raw protobuf segments (the manifest records any API cap/shortfall honestly)
-- Sampled visual keyframes and local OCR screen text
-- Metadata, SRT/VTT, `timeline.md`, README and SHA-256 manifest
-- By default, the downloaded original audio and video streams in `media/` (no re-encode)
+```text
+transcript.txt     所有识别出的文字，纯文本；直接阅读或复制给 AI
+transcript.srt     带时间轴的字幕文件
+transcript.vtt     网页字幕文件
+manifest.json      很小的技术清单：标题、计数、文件大小与 SHA-256
+```
 
-It runs on the same computer as DSH, serializes extraction jobs so two sessions do not fight for CPU, and cancels the Python process when the tool call is cancelled. It never uploads media. The tool call may wait from tens of seconds up to minutes on CPU.
+It does **not** save audio, video, keyframes, images, OCR, Bilibili danmaku or raw ASR JSON. It does not generate a summary. The plain text is complete (all recognized cues); low-confidence segments are counted in the manifest and shown as a warning in the GUI.
 
 ## Requirements on this machine
 
@@ -34,7 +37,7 @@ E:\dsh\bili-ai-subtitles\
 
 If this bundle is placed elsewhere, set `projectDir` (absolute path of the bili-ai-subtitles checkout) in the plugin row's config, or set the `BILI_AI_SUBTITLES_DIR` environment variable. An optional `pythonPath` can point to a different virtualenv interpreter; otherwise the tool uses `backend\.venv\Scripts\python.exe` on Windows or `backend/.venv/bin/python` elsewhere.
 
-The Python environment and OCR dependencies are installed by the root project's `scripts\setup-backend.ps1` and `scripts\setup-extractor.ps1`. The extractor needs network access to the video site for downloads; OCR and ASR run locally.
+`scripts\setup-backend.ps1` creates the venv, installs `backend\requirements.txt` and downloads the Whisper model. No extra OCR setup is needed now.
 
 ## Install in this profile
 
@@ -44,31 +47,31 @@ The repository-level plugin can be installed by the DSH Plugin Manager's **Add p
 plugin_manager action=install_bundle target=E:\dsh\bili-ai-subtitles\dsh-plugin
 ```
 
-After installation, start a new session (or wait for the next model step in an existing session). You can then say, for example:
+After installation, start a new session (or wait for the next model step in an existing session). You can then say:
 
-> 用 extract_video_content 工具提取这个链接的完整内容：https://www.bilibili.com/video/BV.../?p=1
+> 用 extract_video_content 把这条视频转成文字：https://www.bilibili.com/video/BV.../?p=1
 
-The tool schema exposes: `url` (required), `language` (`zh` default, `auto`, `en`, `ja`, `ko`), `includeVisual`, `includeOcr`, `includeDanmaku`, `keepMedia` (all default true), `videoHeight` (default 720), `maxFrames` (default 60), and an optional `outputDir`.
+The tool schema exposes only `url` (required) and `language` (`zh` default, `auto`, `en`, `ja`, `ko`). The result returns the output directory, paths to `transcript.txt`, `transcript.srt` and `transcript.vtt`, plus counts of cues / characters / low-confidence segments.
 
 ## Visual page (GUI)
 
-Open DSH **Settings** and choose **视频提取器** (English UI: **Video extractor**), the entry with order 35 after Models/Agent presets. The page provides:
+Open DSH **Settings** and choose **视频转文字** (English UI: **Video to text**). The page provides:
 
-- a URL field and a **开始提取 / Start extraction** button;
-- speech language, visual/OCR, danmaku, original-media switches, plus video-height and max-frames controls;
+- a URL field, speech-language selector and **开始转文字 / Transcribe** button;
 - live queued/running state, stage, percentage, elapsed time and a collapsible stdout run log;
 - cancel, plus recent tasks kept in memory for the current DSH run so you can reopen results;
-- on completion: title, transcript/keyframe/OCR/danmaku counts and warnings, the absolute output path, **copy path**, **open output folder**, and an in-page preview with tabs for 时间线 timeline, 逐字稿 transcript, 弹幕 danmaku, 屏幕文字 screen text, and the keyframes contact sheet.
+- on completion: cue/character/duration counts, a low-confidence warning when relevant, the output path, **copy path**, **open output folder**;
+- an in-page plain-text preview of `transcript.txt` with a **复制全文 / Copy full text** button, ideal for pasting into an AI chat.
 
-The page and the agent tool call the same in-process job manager, so they share one serial queue and the same success/error/cancel status. The page uses the authenticated local HTTP API under `/plugins/video-content-extractor/api` (`GET/POST /jobs`, `GET /jobs/:id`, `POST /jobs/:id/cancel`, `GET /jobs/:id/file?path=…`, `POST /jobs/:id/reveal`); it does not require a separate server, port or browser.
+The page and the agent tool call the same in-process job manager, so they share one serial queue and the same success/error/cancel status. The page uses the authenticated local HTTP API under `/plugins/video-content-extractor/api` (`GET/POST /jobs`, `GET /jobs/:id`, `POST /jobs/:id/cancel`, `GET /jobs/:id/file?path=…`, `POST /jobs/:id/reveal`); it needs no separate port or browser. Only text artifacts (`.txt`, `.srt`, `.vtt`, `.json`) can be previewed.
 
-The in-page text preview keeps the original Markdown source and the image preview shows `frames/contact_sheet.jpg`. The full raw artifact files remain on disk. If the page is not visible after an update, reload DSH (or recompose the bundle with plugin management) and open a new session.
+If the page is not visible after an update, reload DSH (or recompose the bundle with plugin management) and open a new session.
 
 ## Notes and limitations
 
 - The GUI is a DSH settings section, not a separate window, port or desktop application.
 - It wraps this repository's existing Python extractor; it does not bundle a second copy of the model or Python environment.
 - Video support follows `extract_video.py`: normal Bilibili video pages and other single videos handled by yt-dlp; no live streams, playlists, paid courses or DRM-protected content.
-- Large outputs stay in `outputs/<videoID>/` on disk; the tool result is a bounded summary with paths, not the full transcript or every danmaku. The page previews selected artifacts on demand rather than embedding everything in the chat.
-- Bilibili may limit anonymous danmaku for popular videos. The result includes warnings and the manifest records the reported shortfall; the tool never pretends a capped pool is all history.
+- Outputs stay in `outputs/<videoID>/` on disk. They are only a few text files, a few KB per ordinary video.
+- ASR can make mistakes, especially on names and technical terms. The manifest records how many low-confidence segments there were; use the timestamped SRT/VTT or the original video to check them.
 - License: MIT (same as the parent repository).
