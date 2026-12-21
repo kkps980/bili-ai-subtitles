@@ -18,7 +18,7 @@
 - **边识别边出字幕**：`faster-whisper` 按语音窗口产出带时间轴的结果，扩展马上显示，不必等整个视频识别完。
 - **切换分P不用刷新**：扩展每 400ms 核对 URL 里的 BV 号和 `?p=`。分P变化时取消旧任务，自动为新分P开始。
 - **跟随播放器**：字幕由 `video.currentTime` 驱动，支持暂停、拖动进度、倍速和网页全屏。
-- **本地缓存**：按“BV 号 + 分P + 语言 + 模型”保存，同一个视频再次打开时直接读缓存。
+- **本地缓存**：按“BV 号 + 分P + 语言 + 模型”保存，同一个视频再次打开时直接读缓存。默认 30 天自动过期、最多 200 个 / 50MB（超出先清最旧）；播放器字幕面板和扩展设置页都有 **清除缓存** 按钮，可随时清空。
 - **只在本机处理**：后端只监听 `127.0.0.1:8765`，音轨临时下载、识别后删除，不上传音频或字幕，不读取B站 Cookie。
 - **简单可改**：纯 JavaScript 的 Manifest V3 扩展 + FastAPI 本地服务；没有构建步骤。
 
@@ -216,6 +216,9 @@ backend/videopack/webui/    GUI 前端：index.html / styles.css / app.js / icon
 | `BILI_ASR_PORT` | `8765` | 改端口时需同步修改 `extension/background.js` 的 `API_BASE` 与 `extension/manifest.json` 的 `host_permissions` |
 | `BILI_ASR_PRELOAD` | `1` | 设为 `0` 可关闭启动时预加载模型 |
 | `BILI_AI_MAX_SECONDS` | `14400` | 单个视频允许的最长秒数 |
+| `BILI_AI_CACHE_TTL_DAYS` | `30` | 字幕缓存多少天后自动清除；设为 `0` 可关闭按时间过期 |
+| `BILI_AI_CACHE_MAX_FILES` | `200` | 最多保留多少个缓存文件，超出时先清理最旧的 |
+| `BILI_AI_CACHE_MAX_BYTES` | `52428800` | 缓存总大小上限（字节，默认 50MB），超出时先清理最旧的 |
 
 在 `cmd` 里先设置再启动：
 

@@ -39,6 +39,7 @@
     lastPillTone: '',
     lastSubtitle: null,
     panelHtmlKey: '',
+    cacheNotice: '',
   };
 
   // ------------------------------------------------------------------ helpers
@@ -183,6 +184,8 @@
     #panel-hint { margin-top: 7px; color: #fcd34d; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
     #panel-hint:empty { display: none; }
     #panel-meta { margin-top: 6px; color: #9ca3af; font-size: 11px; }
+    .cache-notice { margin-top: 7px; color: #86efac; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+    .cache-notice[hidden] { display: none; }
     .actions { display: flex; gap: 8px; margin-top: 10px; }
     .actions button { flex: 1 1 0; min-height: 30px; padding: 5px 8px; border-radius: 7px; cursor: pointer;
       font: 600 12px/18px "Microsoft YaHei", "Segoe UI", sans-serif; transition: filter .15s ease; }
@@ -217,7 +220,8 @@
           <div id="progress" class="hidden"><div id="progress-bar"></div></div>
           <div id="panel-meta"></div>
           <div id="panel-hint"></div>
-          <div class="actions"><button id="primary" class="primary" type="button">开始生成</button><button id="options" class="secondary" type="button">设置</button></div>
+          <div class="actions"><button id="primary" class="primary" type="button">开始生成</button><button id="options" class="secondary" type="button">设置</button><button id="clear-cache" class="secondary" type="button" title="清除全部本地字幕缓存">清除缓存</button></div>
+          <div id="cache-notice" class="cache-notice" hidden></div>
           <div class="note">只在本机识别音轨，不上传音频。切换分P或视频会自动开始，无需刷新。</div>
         </div>
       </div>`;
@@ -238,6 +242,8 @@
       primary: $('#primary'),
       close: $('#close'),
       options: $('#options'),
+      clearCache: $('#clear-cache'),
+      cacheNotice: $('#cache-notice'),
     };
     const { els } = state;
     els.pillBtn.addEventListener('click', (event) => {
@@ -254,6 +260,29 @@
     els.options.addEventListener('click', (event) => {
       event.stopPropagation();
       sendMessage({ type: 'BILI_AI_OPEN_OPTIONS' });
+    });
+    els.clearCache.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      if (!window.confirm('清除全部本地字幕缓存？当前已经显示的字幕不受影响，但下次打开视频需要重新识别。')) return;
+      els.clearCache.disabled = true;
+      const response = await api('clearCache');
+      els.clearCache.disabled = false;
+      if (!response.ok) {
+        state.cacheNotice = `清除缓存失败：${(response.error && response.error.message) || '未知错误'}`;
+        renderUi(true);
+        return;
+      }
+      const cleared = response.data || {};
+      const removed = Number(cleared.removed) || 0;
+      const megabytes = Math.max(0, Number(cleared.freedBytes) || 0) / (1024 * 1024);
+      state.cacheNotice = removed > 0
+        ? `已清除 ${removed} 个字幕缓存文件（${megabytes < 0.01 ? '<0.01' : megabytes.toFixed(2)} MB）。当前显示的字幕仍可用，下次打开视频会重新识别。`
+        : '没有可清除的字幕缓存。';
+      renderUi(true);
+      window.setTimeout(() => {
+        state.cacheNotice = '';
+        renderUi(true);
+      }, 8000);
     });
     els.primary.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -572,6 +601,7 @@
       view.progress,
       view.action,
       view.button,
+      state.cacheNotice,
       state.panelOpen,
       state.settings.fontScale,
     ]);
@@ -580,6 +610,8 @@
       els.panelMsg.textContent = view.message || '';
       els.panelHint.textContent = view.hint || '';
       els.panelMeta.textContent = view.meta || '';
+      els.cacheNotice.textContent = state.cacheNotice || '';
+      els.cacheNotice.hidden = !state.cacheNotice;
       const hasProgress = view.progress !== null;
       els.progress.classList.toggle('hidden', !hasProgress);
       els.progressBar.style.width = hasProgress ? `${Math.max(0, Math.min(100, view.progress))}%` : '0%';

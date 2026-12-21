@@ -24,6 +24,11 @@ for _directory in (DATA_DIR, CACHE_DIR, WORK_DIR, LOG_DIR, MODEL_DIR):
     _directory.mkdir(parents=True, exist_ok=True)
 
 VERSION = "0.1.0"
+# Subtitle cache policy (0 TTL disables age-based expiry). Checked on startup,
+# cache reads/writes, hourly health checks, and via the extension's cache UI.
+CACHE_TTL_DAYS = max(0.0, float(os.environ.get("BILI_AI_CACHE_TTL_DAYS", "30")))
+CACHE_MAX_FILES = max(1, int(os.environ.get("BILI_AI_CACHE_MAX_FILES", "200")))
+CACHE_MAX_BYTES = max(1_048_576, int(os.environ.get("BILI_AI_CACHE_MAX_BYTES", str(50 * 1024 * 1024))))
 HOST = os.environ.get("BILI_ASR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BILI_ASR_PORT", "8765"))
 DEFAULT_LANGUAGE = os.environ.get("BILI_ASR_LANGUAGE", "auto")

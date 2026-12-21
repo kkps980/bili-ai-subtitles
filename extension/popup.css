@@ -78,6 +78,11 @@ select:focus { border-color: var(--blue); }
 .foot { color: #6f7c90; font-size: 10px; text-align: right; line-height: 1.4; }
 .notice { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: rgba(251, 191, 36, .09); border: 1px solid rgba(251, 191, 36, .22); color: #fde68a; font-size: 11px; line-height: 1.55; }
 .notice[hidden] { display: none; }
+.cache-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cache-btn { border: 1px solid var(--line); background: var(--card2); color: var(--text); border-radius: 8px; padding: 6px 10px; cursor: pointer; font: 600 12px/1.4 "Microsoft YaHei", "Segoe UI", sans-serif; }
+.cache-btn:hover { border-color: var(--blue); }
+.cache-btn:disabled { opacity: .5; cursor: progress; }
+.cache-btn.danger { color: #fecdd3; border-color: rgba(251, 113, 133, .35); }
 code { font-family: Consolas, "Cascadia Code", monospace; font-size: 11px; background: rgba(255, 255, 255, .07); padding: 1px 4px; border-radius: 4px; }
 
 /* Standalone settings/help page */

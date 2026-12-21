@@ -28,6 +28,41 @@ function setStored(value) {
   return new Promise((resolve) => chrome.storage.local.set(value, resolve));
 }
 
+function formatBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatCacheTime(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value)) return '—';
+  return new Date(value * 1000).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+async function refreshCache() {
+  const result = await sendRuntime({ type: 'BILI_AI_API', action: 'cacheInfo', payload: {} });
+  const summary = $('cacheSummary');
+  const policy = $('cachePolicy');
+  if (!result || !result.ok) {
+    summary.textContent = '暂时无法读取本地缓存信息，请确认本地字幕服务已经启动。';
+    policy.textContent = '缓存策略需要连接本地字幕服务后查看。';
+    return;
+  }
+  const data = result.data || {};
+  summary.textContent = data.count > 0
+    ? `现有 ${data.count} 个字幕缓存（约 ${formatBytes(data.bytes)}）；最近写入 ${formatCacheTime(data.newestAt)}，最早 ${formatCacheTime(data.oldestAt)}。`
+    : '当前没有字幕缓存。';
+  const ttl = Number(data.ttlDays) || 0;
+  policy.textContent = `${ttl > 0 ? `超过 ${ttl} 天自动过期` : '不按时间过期'}；最多保留 ${data.maxFiles} 个、${formatBytes(data.maxBytes)}，超出时先清理最旧的。缓存只包含字幕文字、标题和时间轴，不含音频或视频。`;
+}
+
 async function refreshHealth() {
   const button = $('checkServer');
   button.disabled = true;
@@ -74,9 +109,29 @@ async function init() {
     $('fontScaleValue').textContent = `${value}%`;
     void setStored({ fontScale: value });
   });
-  $('checkServer').addEventListener('click', () => void refreshHealth());
+  $('checkServer').addEventListener('click', () => {
+    void refreshHealth();
+    void refreshCache();
+  });
+  $('refreshCache').addEventListener('click', () => void refreshCache());
+  $('clearCache').addEventListener('click', async () => {
+    if (!window.confirm('清除全部本地字幕缓存？已经显示在播放器里的字幕不受影响，但下次打开视频需要重新识别。')) return;
+    const button = $('clearCache');
+    const notice = $('cacheNotice');
+    button.disabled = true;
+    notice.textContent = '正在清除…';
+    const result = await sendRuntime({ type: 'BILI_AI_API', action: 'clearCache', payload: {} });
+    button.disabled = false;
+    if (!result || !result.ok) {
+      notice.textContent = `清除失败：${(result && result.error && result.error.message) || '本地字幕服务没有响应'}`;
+      return;
+    }
+    const data = result.data || {};
+    notice.textContent = `已清除 ${Number(data.removed) || 0} 个缓存文件，释放 ${formatBytes(data.freedBytes)}。`;
+    await refreshCache();
+  });
 
-  await refreshHealth();
+  await Promise.all([refreshHealth(), refreshCache()]);
   window.setInterval(() => void refreshHealth(), 5000);
 }
 

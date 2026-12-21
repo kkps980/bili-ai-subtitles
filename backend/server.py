@@ -118,6 +118,17 @@ def version() -> dict[str, str]:
     return {"version": config.VERSION, "model": config.model_display_name()}
 
 
+@app.get("/api/cache")
+def cache_info() -> dict[str, Any]:
+    return manager.cache_stats()
+
+
+@app.post("/api/cache/clear")
+def clear_cache() -> dict[str, Any]:
+    result = manager.clear_cache()
+    return {"ok": True, **result, **manager.cache_stats()}
+
+
 @app.post("/api/jobs")
 def create_job(payload: CreateJobRequest) -> dict[str, Any]:
     try:

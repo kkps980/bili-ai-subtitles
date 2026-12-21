@@ -10,6 +10,7 @@ All notable changes to this project are documented here.
 - `backend/videopack/douyin.py`, offline tests for Douyin link normalization and audio-stream selection, and clearer errors for a feed-only `/jingxuan` URL (no specific video).
 - Runtime dependencies now include `playwright==1.66.0` (uses the installed Edge/Chrome; no Playwright browser download needed) and `yt-dlp==2026.12.12`.
 - **Optional Cookie input in the browser GUI**: a password-masked Cookie field under the URL/language form. It is passed only to the current job's local browser context / media requests via an environment variable and cleared from job memory when the job finishes; it is never included in snapshots, logs, manifest or output files. Empty means public-page access as before.
+- **Bilibili subtitle cache management**: default 30-day TTL, 200-file cap and 50MB cap (configurable with `BILI_AI_CACHE_TTL_DAYS`, `BILI_AI_CACHE_MAX_FILES`, `BILI_AI_CACHE_MAX_BYTES`). Expired/oldest entries are pruned on startup, cache read/write, and hourly health checks. Added `GET /api/cache`, `POST /api/cache/clear`, a **清除缓存** button in the player subtitle panel, and a cache info/clear card in the extension options page. Existing cache was cleared during this update.
 
 ## [0.4.0] - 2026-12-21
 

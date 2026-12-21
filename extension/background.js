@@ -67,6 +67,10 @@ async function handleApi(action, payload = {}) {
       const jobId = encodeURIComponent(String(payload.jobId || ''));
       return apiRequest(`/api/jobs/${jobId}`, { timeoutMs: HEALTH_TIMEOUT_MS });
     }
+    case 'cacheInfo':
+      return apiRequest('/api/cache', { timeoutMs: HEALTH_TIMEOUT_MS });
+    case 'clearCache':
+      return apiRequest('/api/cache/clear', { method: 'POST', timeoutMs: HEALTH_TIMEOUT_MS });
     case 'cancelJob': {
       const jobId = encodeURIComponent(String(payload.jobId || ''));
       return apiRequest(`/api/jobs/${jobId}/cancel`, { method: 'POST', timeoutMs: HEALTH_TIMEOUT_MS });

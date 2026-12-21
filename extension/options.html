@@ -75,12 +75,23 @@
       </section>
     </div>
 
+    <section class="card" aria-label="字幕缓存">
+      <h2>字幕缓存</h2>
+      <p id="cacheSummary" aria-live="polite">正在读取本地缓存…</p>
+      <p class="muted" id="cachePolicy">正在读取缓存策略…</p>
+      <div class="cache-actions">
+        <button class="cache-btn" id="refreshCache" type="button">刷新缓存信息</button>
+        <button class="cache-btn danger" id="clearCache" type="button">清除全部字幕缓存</button>
+        <span class="muted" id="cacheNotice" aria-live="polite"></span>
+      </div>
+    </section>
+
     <section class="card">
       <h2>它是怎么工作的</h2>
       <p>扩展在B站页面加载一个悬浮字幕层。它把当前视频的 BV 号、分P号发给只监听本机 <code>127.0.0.1:8765</code> 的服务；服务用 yt-dlp 获取官方音轨，再用本机的 faster-whisper 语音模型识别带时间轴的文字，并把每个识别窗口的结果立刻回传给扩展。</p>
       <ul>
         <li><strong>无需刷新：</strong>扩展每 400 毫秒核对一次当前 BV 号与 <code>?p=</code>。分P一变，旧任务立即取消，新分P自动开始，所以不存在“刷新后才出现生成按钮”的问题。</li>
-        <li><strong>本地隐私：</strong>不登录B站、不读取 Cookie，也不上传音频或字幕。识别结束后的临时音轨会被删除；字幕结果只缓存在本机，再打开同一视频、语言和模型时会秒出。</li>
+        <li><strong>本地隐私：</strong>不登录B站、不读取 Cookie，也不上传音频或字幕。识别结束后的临时音轨会被删除；字幕结果只缓存在本机，再打开同一视频、语言和模型时会秒出。缓存默认 30 天自动过期、最多 200 个 / 50MB，可在上方随时清除。</li>
         <li><strong>识别速度：</strong>在你这台 14 核 CPU 上，6 分 25 秒的示例视频约 4 分钟完成本地识别，但第一段字幕约十几秒就会开始出现，之后分批更新；一旦整段识别完成，后续打开直接读缓存。</li>
       </ul>
     </section>
