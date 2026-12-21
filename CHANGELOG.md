@@ -6,9 +6,11 @@ All notable changes to this project are documented here.
 
 ### Added
 
-- **DSH Host-only plugin bundle** in `dsh-plugin/`: registers the `extract_video_content` tool for every session in the installed DeepSeek Harness profile.
+- **DSH plugin bundle** in `dsh-plugin/`: registers the `extract_video_content` tool for every session in the installed DeepSeek Harness profile.
 - The plugin wraps the local `extract_video.py` (no duplicated model/environment), validates arguments, queues CPU-heavy jobs serially, passes cancellation to the Python child process, and returns a bounded summary plus absolute paths. Optional config: `projectDir`, `pythonPath`.
 - Localized display metadata (English/Chinese), an original SVG icon, a plugin README, and an offline Node smoke test. Installed and exercised in DSH `0.3.0-rc.4` on 2026-12-21: the tool completed a real P64 extraction through a session call and returned the output paths/counts.
+- **Visual GUI page** under DSH Settings → 视频提取器 / Video extractor: URL and option form, live stage/percentage/elapsed/log feedback, cancel, recent tasks, result stats and warnings, copy/open-output actions, and tabs to preview timeline, transcript, danmaku, screen text and the keyframe contact sheet. The GUI and tool share one in-process job manager and serial queue.
+- Local authenticated HTTP API for the GUI (`/plugins/video-content-extractor/api`), with job snapshots, cancellation, artifact preview whitelist and path-traversal protection. The Host now requires `webServer` in addition to `tools`.
 
 ## [0.3.0] - 2026-12-21
 

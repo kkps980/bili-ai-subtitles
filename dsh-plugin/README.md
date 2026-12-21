@@ -1,6 +1,9 @@
 # DSH plugin: video content extractor
 
-This directory is a Host-only **DeepSeek Harness plugin bundle** for the Video Content Extractor. It adds one tool, `extract_video_content`, to every session in the installed DSH profile.
+This directory is a **DeepSeek Harness plugin bundle** (Host + Client) for the Video Content Extractor. It adds:
+
+- the model-facing tool `extract_video_content` to every session in the installed DSH profile;
+- a visual settings page under **Settings → 视频提取器 / Video extractor**.
 
 ## What it does
 
@@ -23,7 +26,8 @@ E:\dsh\bili-ai-subtitles\
   extract_video.py
   backend\.venv\Scripts\python.exe
   dsh-plugin\            <- this bundle; it resolves the project as its parent
-    index.js
+    index.js             <- Host: shared job manager + tool + local GUI API
+    client.js            <- Client: settings page component
     package.json
     cordis.patch.yml
 ```
@@ -46,11 +50,25 @@ After installation, start a new session (or wait for the next model step in an e
 
 The tool schema exposes: `url` (required), `language` (`zh` default, `auto`, `en`, `ja`, `ko`), `includeVisual`, `includeOcr`, `includeDanmaku`, `keepMedia` (all default true), `videoHeight` (default 720), `maxFrames` (default 60), and an optional `outputDir`.
 
+## Visual page (GUI)
+
+Open DSH **Settings** and choose **视频提取器** (English UI: **Video extractor**), the entry with order 35 after Models/Agent presets. The page provides:
+
+- a URL field and a **开始提取 / Start extraction** button;
+- speech language, visual/OCR, danmaku, original-media switches, plus video-height and max-frames controls;
+- live queued/running state, stage, percentage, elapsed time and a collapsible stdout run log;
+- cancel, plus recent tasks kept in memory for the current DSH run so you can reopen results;
+- on completion: title, transcript/keyframe/OCR/danmaku counts and warnings, the absolute output path, **copy path**, **open output folder**, and an in-page preview with tabs for 时间线 timeline, 逐字稿 transcript, 弹幕 danmaku, 屏幕文字 screen text, and the keyframes contact sheet.
+
+The page and the agent tool call the same in-process job manager, so they share one serial queue and the same success/error/cancel status. The page uses the authenticated local HTTP API under `/plugins/video-content-extractor/api` (`GET/POST /jobs`, `GET /jobs/:id`, `POST /jobs/:id/cancel`, `GET /jobs/:id/file?path=…`, `POST /jobs/:id/reveal`); it does not require a separate server, port or browser.
+
+The in-page text preview keeps the original Markdown source and the image preview shows `frames/contact_sheet.jpg`. The full raw artifact files remain on disk. If the page is not visible after an update, reload DSH (or recompose the bundle with plugin management) and open a new session.
+
 ## Notes and limitations
 
-- The plugin is a Host-only bundle. It adds a model-facing tool, not a separate GUI page.
+- The GUI is a DSH settings section, not a separate window, port or desktop application.
 - It wraps this repository's existing Python extractor; it does not bundle a second copy of the model or Python environment.
 - Video support follows `extract_video.py`: normal Bilibili video pages and other single videos handled by yt-dlp; no live streams, playlists, paid courses or DRM-protected content.
-- Large outputs stay in `outputs/<videoID>/` on disk; the tool result is a bounded summary with paths, not the full transcript or every danmaku.
+- Large outputs stay in `outputs/<videoID>/` on disk; the tool result is a bounded summary with paths, not the full transcript or every danmaku. The page previews selected artifacts on demand rather than embedding everything in the chat.
 - Bilibili may limit anonymous danmaku for popular videos. The result includes warnings and the manifest records the reported shortfall; the tool never pretends a capped pool is all history.
 - License: MIT (same as the parent repository).
