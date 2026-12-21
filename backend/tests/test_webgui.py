@@ -10,7 +10,7 @@ BACKEND = ROOT / "backend"
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-from videopack.webgui import _interpret_line, _summarize_manifest, _validate_url_and_language
+from videopack.webgui import _interpret_line, _normalize_cookie, _summarize_manifest, _validate_url_and_language
 
 
 class WebGuiProgressTests(unittest.TestCase):
@@ -68,6 +68,14 @@ class WebGuiInputTests(unittest.TestCase):
             _validate_url_and_language("   ", "zh")
         with self.assertRaises(ValueError):
             _validate_url_and_language("https://example.com/" + "a" * 2100, "zh")
+
+    def test_cookie_is_optional_and_normalized(self):
+        self.assertIsNone(_normalize_cookie(None))
+        self.assertIsNone(_normalize_cookie("   "))
+        self.assertEqual(_normalize_cookie("Cookie: SESSDATA=abc; bili_jct=def\n"), "SESSDATA=abc; bili_jct=def")
+        self.assertEqual(_normalize_cookie("SESSDATA=abc; bili_jct=def"), "SESSDATA=abc; bili_jct=def")
+        with self.assertRaises(ValueError):
+            _normalize_cookie("x" * 40000)
 
 
 if __name__ == "__main__":

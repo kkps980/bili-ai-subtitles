@@ -329,6 +329,23 @@ button { color: inherit; }
   font-size: 12px;
 }
 
+.cookie-row { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.cookie-label { display: block; margin-bottom: 6px; color: var(--text); font-size: 12px; font-weight: 620; }
+.cookie-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text);
+  outline: none;
+  font: 12px/1.4 var(--mono);
+}
+.cookie-input::placeholder { color: var(--muted); opacity: .75; font-family: var(--font); font-size: 12px; }
+.cookie-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.cookie-hint { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+
 .error-text {
   margin: 12px 0 0;
   padding: 9px 12px;

@@ -27,7 +27,7 @@
 - Windows 10/11（当前发布包只在 Windows 上测试过）
 - Python 3.11 x64
 - Microsoft Edge 159+ 或 Google Chrome 159+（开发时验证用的是 Chromium 160）
-- 约 1.2GB 空闲磁盘（虚拟环境、模型和可选测试浏览器）
+- 约 1.3GB 空闲磁盘（虚拟环境、模型；不含可选浏览器测试）
 - 第一次识别时建议至少 8GB 空闲内存；使用 CPU int8 推理
 
 macOS / Linux 的核心 Python 代码和扩展本身没有平台绑定，但启动脚本和安装脚本目前只提供 Windows 版本，未做验证。
@@ -61,6 +61,7 @@ backend\.venv\Scripts\python.exe backend\videopack\webgui.py --open
 它会在默认浏览器打开 `http://127.0.0.1:8790/`（只监听本机回环地址）：
 
 1. 粘贴单个视频链接，选择识别语言，点“开始转文字”。
+   - 遇到需要登录或验证的链接，可以在表单的 **Cookie（可选填）** 输入框里粘贴浏览器复制的 Cookie 请求头（如 `SESSDATA=...`）。只用于当前任务，不写入文件、输出或日志；不填就按公开页面尝试。
 2. 页面实时显示阶段、进度、用时、运行日志，可取消。
 3. 完成后**全文直接展示在页面中**，默认**不会向磁盘写入任何文件**；点“复制全文”即可粘贴给 AI。
 4. 只有确实需要留档时，才点页面里的 **“生成文字稿”**。这时才会在 `outputs/<视频ID>/` 写入 `transcript.txt`、`transcript.srt`、`transcript.vtt` 和一个很小的 `manifest.json`，并显示“打开输出文件夹”“下载 TXT”等入口。
@@ -71,6 +72,8 @@ backend\.venv\Scripts\python.exe backend\videopack\webgui.py --open
 桌面和开始菜单里的快捷方式是用 [scripts/create-desktop-shortcut.ps1](scripts/create-desktop-shortcut.ps1) 生成的；换机器或仓库路径后重新运行该脚本即可。
 
 ![视频转文字浏览器页面](docs/video-to-text-gui.png)
+
+支持的视频链接：B站普通视频/分P、抖音视频分享短链 / `www.douyin.com/video/<ID>` / 带 `modal_id=<ID>` 的链接，以及 yt-dlp 支持的其它单个视频。抖音会临时用本机 Edge/Chrome 无头打开页面、读取它自己的视频详情并只下载音频流，不保存页面详情。**若遇到需要登录/验证的内容，可以在网页表单的“Cookie（可选填）”框里粘贴你自己浏览器的 Cookie 请求头**；它只注入当前任务的浏览器/下载请求，不写入文件、输出目录或日志，任务结束即从内存清除。不填时不会读取你的浏览器登录状态。只给 `www.douyin.com/jingxuan` 这种推荐页而没有指定视频时无法转写，需要复制单个视频链接。
 
 ### 作为 DSH 插件让 Agent 调用（可选，另有内置设置页）
 
@@ -164,6 +167,7 @@ backend/
   captioner.py             字幕拆分、时间轴整理、SRT/VTT
   videopack/                视频转文字
     source.py               yt-dlp 探测、临时音轨下载、元数据清洗
+    douyin.py               抖音短链解析、无头浏览器获取详情、纯音频流临时下载
     transcribe.py           完整 ASR、原始段/词级/置信度
     report.py               transcript.txt / SRT / VTT / manifest 写入
     cli.py                  转文字流程编排、临时音频清理

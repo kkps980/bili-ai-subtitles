@@ -29,7 +29,7 @@ manifest.json      很小的技术清单（标题、来源、统计、文件大�
 powershell -ExecutionPolicy Bypass -File scripts\setup-backend.ps1
 ```
 
-它会创建 `backend\.venv`、安装 `backend\requirements.txt`，并下载/校验 `faster-whisper-small` 模型（`backend\data\models\faster-whisper-small`，约 464MB）。不再需要 RapidOCR、OpenCV、关键帧或 Playwright；这些可选依赖已从提取器中删除。
+它会创建 `backend\.venv`、安装 `backend\requirements.txt`，并下载/校验 `faster-whisper-small` 模型（`backend\data\models\faster-whisper-small`，约 464MB）。不再需要 RapidOCR、OpenCV 或关键帧依赖。`playwright` 现在是运行时依赖，用于抖音支持；它直接调用本机已安装的 Edge 或 Chrome，不需要另外下载测试浏览器。
 
 ## 使用
 
@@ -48,7 +48,7 @@ backend\.venv\Scripts\python.exe extract_video.py "https://..." --out outputs\my
 命令行参数：
 
 ```text
-url                              视频链接（yt-dlp 支持的单个视频；B站普通视频/分P已实测）
+url                              视频链接（B站普通视频/分P已实测；抖音链接已支持；其它 yt-dlp 单视频）
 --out DIR                        可选输出目录；默认 outputs/<视频ID>/，已存在则自动加 _2、_3...
 --language zh|auto|en|ja|ko      语音识别语言，默认 zh
 --model PATH_OR_NAME             可选：换用其它 faster-whisper 模型
@@ -64,13 +64,17 @@ url                              视频链接（yt-dlp 支持的单个视频；B
 
 ## 工作流程
 
-1. **读取元数据**：`yt-dlp` 只探测标题、作者、时长等信息，不下载媒体。
-2. **临时音轨**：下载当前视频/分P的最佳音轨到临时工作目录（通常为 m4a），仅用于识别。
+1. **读取元数据**：B站等站点由 `yt-dlp` 探测；抖音则由本机 Edge/Chrome 无头打开视频页，读取页面自己的 `aweme/detail` 数据。两者都不下载成品媒体到输出目录。
+2. **临时音轨**：下载当前视频/分P的音轨到临时工作目录（通常为 m4a），仅用于识别。抖音使用响应中的纯音频流（约 23MB/16 分钟），比下载整段视频小得多。
 3. **本地识别**：`faster-whisper` 的 CTranslate2 引擎在本机 CPU 上用 int8 推理，启用 VAD 与词级时间戳；`captioner.py` 整理成短句与 SRT/VTT。
 4. **只写文字**：`transcript.txt` 取所有短句的纯文字（无时间戳、无元信息头部）；同时写 SRT/VTT 和很小的 manifest。
 5. **清理**：临时音轨和临时目录在 `finally` 中删除；输出目录不保存任何音视频或图片。
 
-不会上传音频或文本。它只处理公开可访问的单个视频；不支持直播、播放列表、付费课程或 DRM 内容。不读取浏览器登录凭据，也不抓取B站弹幕或平台自带字幕列表。
+不会上传音频或文本。它只处理公开可访问的单个视频；不支持直播、播放列表、付费课程或 DRM 内容。抖音路径使用一次性的无头浏览器会话（临时配置、不读取你的浏览器登录状态）；若抖音触发验证或要求登录，可在网页里填写可选的 Cookie。填写的 Cookie 只保留在当前任务内存，用于该次任务的浏览器页面和音频请求，不写入文件、输出目录或日志。不抓取B站弹幕或平台自带字幕列表。
+
+### 抖音链接说明
+
+支持抖音视频分享短链（`v.douyin.com/...`）、`www.douyin.com/video/<数字ID>`，以及带 `modal_id=<数字ID>` 的链接；会先把它们解析成单个视频页再转写。只给 `www.douyin.com/jingxuan` 这样的推荐页没有指定视频，页面会提示改用单个视频链接。抖音页面若弹出验证/CAPTCHA 或要求登录，可能暂时失败。提取器只取该视频的标题、作者、时长与临时音轨，不保存 cookies 或详情 JSON。
 
 ## 速度与准确度
 
@@ -83,7 +87,7 @@ url                              视频链接（yt-dlp 支持的单个视频；B
 
 桌面上已经放好 **视频转文字** 快捷方式（开始菜单里也有）。双击图标，会在默认浏览器打开 `http://127.0.0.1:8790/`；若服务还没启动，它会用 `pythonw.exe` 在后台启动，不显示代码窗口。也可以在仓库里双击 `start-text-gui.bat`（有启动窗口，可按 `Ctrl+C` 停止）。快捷方式丢失时，重新运行 `powershell -ExecutionPolicy Bypass -File scripts\create-desktop-shortcut.ps1` 即可。
 
-- 在页面里粘贴视频链接、选择识别语言，点“开始转文字”；
+- 在页面里粘贴视频链接、选择识别语言，点“开始转文字”；遇到需要登录或验证的链接时，可在 **Cookie（可选填）** 框中粘贴浏览器复制的 Cookie 请求头（如 `SESSDATA=...`）。它只用于当前任务，不写入文件、输出或日志；留空就按公开页面尝试；
 - 实时显示阶段、进度、用时和运行日志，可取消任务；
 - 完成后**全文直接显示在页面中央**，点“复制全文”即可粘贴给 AI；**默认不向磁盘写入文字稿文件**；
 - 只有点页面里的 **“生成文字稿”** 按钮时，才会在 `outputs/<视频ID>/` 写入 `transcript.txt`、`transcript.srt`、`transcript.vtt` 和很小的 `manifest.json`，并显示“打开输出文件夹”“下载 TXT”；重复点击不会重复生成；
@@ -108,6 +112,7 @@ url                              视频链接（yt-dlp 支持的单个视频；B
 extract_video.py              入口
 backend/videopack/cli.py      参数解析、流程、临时音频清理
 backend/videopack/source.py   yt-dlp 探测与临时音轨下载
+backend/videopack/douyin.py   抖音链接的无头浏览器解析与纯音频流临时下载
 backend/videopack/transcribe.py  完整 ASR、置信度
 backend/videopack/report.py   transcript.txt / SRT / VTT / manifest
 backend/tests/test_videopack.py  置信度、元数据、纯文字输出测试

@@ -5,6 +5,7 @@
   const urlInput = document.getElementById('video-url')
   const languageSelect = document.getElementById('language')
   const formError = document.getElementById('form-error')
+  const cookieInput = document.getElementById('cookie-input')
   const submitButton = document.getElementById('submit-button')
   const jobPanel = document.getElementById('job-panel')
   const historyList = document.getElementById('history-list')
@@ -495,10 +496,11 @@
     const label = submitButton.querySelector('.button-label')
     if (label) label.textContent = '正在提交…'
     try {
+      const cookie = cookieInput ? cookieInput.value.trim() : ''
       const created = await readJson('/api/jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, language: languageSelect.value }),
+        body: JSON.stringify({ url, language: languageSelect.value, ...(cookie ? { cookie } : {}) }),
       })
       resetForJob(created.id)
       currentDetail = created
@@ -506,6 +508,7 @@
       jobs = [created, ...jobs.filter((job) => job.id !== created.id)]
       lastHistoryKey = ''
       renderHistory()
+      if (cookieInput) cookieInput.value = ''
       urlInput.blur()
     } catch (error) {
       setFormError(error.message || String(error))

@@ -1,6 +1,7 @@
 """Source metadata and temporary audio download via yt-dlp."""
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -8,7 +9,18 @@ from urllib.parse import urlparse
 
 import yt_dlp
 
+from videopack import douyin
+
 ProgressCallback = Callable[[float], None]
+
+
+def _cookie_header() -> str | None:
+    """Read the optional per-job Cookie header from the environment."""
+    raw = (os.environ.get("BILI_AI_COOKIE") or "").strip()
+    if raw.lower().startswith("cookie:"):
+        raw = raw[7:].strip()
+    raw = " ".join(line.strip() for line in raw.splitlines() if line.strip())
+    return raw or None
 
 
 class VideoPackError(RuntimeError):
@@ -26,6 +38,11 @@ def validate_url(url: str) -> str:
 def probe_video(url: str) -> dict[str, Any]:
     """Fetch metadata without downloading media."""
     url = validate_url(url)
+    if douyin.is_douyin_url(url):
+        try:
+            return douyin.probe(url, cookie=_cookie_header())
+        except Exception as exc:
+            raise VideoPackError(f"无法读取这个抖音视频：{exc}") from exc
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -34,6 +51,9 @@ def probe_video(url: str) -> dict[str, Any]:
         "socket_timeout": 30,
         "retries": 2,
     }
+    cookie = _cookie_header()
+    if cookie:
+        options["http_headers"] = {"Cookie": cookie}
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -158,6 +178,9 @@ def _download(url: str, work_dir: Path, fmt: str, stem: str, on_progress: Progre
         "cachedir": False,
         "progress_hooks": [hook],
     }
+    cookie = _cookie_header()
+    if cookie:
+        options["http_headers"] = {"Cookie": cookie}
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -180,8 +203,25 @@ def _download(url: str, work_dir: Path, fmt: str, stem: str, on_progress: Progre
     return candidate, info
 
 
-def download_audio(url: str, work_dir: Path, on_progress: ProgressCallback | None = None) -> Path:
+def download_audio(
+    url: str,
+    work_dir: Path,
+    on_progress: ProgressCallback | None = None,
+    *,
+    info: dict[str, Any] | None = None,
+) -> Path:
     """Download the best audio-only stream, or a combined fallback if required."""
+    if douyin.is_douyin_url(url):
+        detail = (info or {}).get("_douyin_detail")
+        if not isinstance(detail, dict):
+            try:
+                detail = douyin.probe(url, cookie=_cookie_header())["_douyin_detail"]
+            except Exception as exc:
+                raise VideoPackError(f"无法读取这个抖音视频：{exc}") from exc
+        try:
+            return douyin.download_audio(detail, work_dir, on_progress=on_progress, cookie=_cookie_header())
+        except Exception as exc:
+            raise VideoPackError(f"下载抖音音轨失败：{exc}") from exc
     try:
         path, _ = _download(
             url, work_dir, "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio/best", "audio", on_progress

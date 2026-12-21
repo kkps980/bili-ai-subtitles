@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         work = Path(tempfile.mkdtemp(prefix="videopack_", dir=str(config.WORK_DIR)))
         try:
             print("2/4 下载临时音轨（只用于识别，完成后自动删除）…", flush=True)
-            audio_path = download_audio(url, work, on_progress=ConsoleProgress("下载音轨"))
+            audio_path = download_audio(url, work, on_progress=ConsoleProgress("下载音轨"), info=info)
 
             print("3/4 本地语音识别（faster-whisper，CPU）…", flush=True)
 

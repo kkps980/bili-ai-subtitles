@@ -160,6 +160,22 @@ def _validate_url_and_language(url_value: Any, language_value: Any) -> tuple[str
     return url, language
 
 
+def _normalize_cookie(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text.lower().startswith("cookie:"):
+        text = text[7:].strip()
+    text = " ".join(line.strip() for line in text.splitlines() if line.strip())
+    if not text:
+        return None
+    if len(text) > 32768:
+        raise ValueError("Cookie 过长（上限 32KB）。")
+    if any(ord(char) < 32 for char in text):
+        raise ValueError("Cookie 包含控制字符，请粘贴单行 Cookie 请求头。")
+    return text
+
+
 class JobManager:
     """A single-worker job queue for the local browser GUI."""
 
@@ -175,6 +191,7 @@ class JobManager:
         if not isinstance(raw, dict):
             raise ValueError("请求参数必须是对象。")
         url, language = _validate_url_and_language(raw.get("url"), raw.get("language"))
+        cookie = _normalize_cookie(raw.get("cookie"))
         with self.lock:
             active = sum(1 for j in self.jobs.values() if j["state"] in ("queued", "running"))
             if active >= 20:
@@ -196,6 +213,7 @@ class JobManager:
                 "outputDir": None,
                 "artifacts": {},
                 "manifestData": None,
+                "cookie": cookie,
                 "proc": None,
                 "cancelRequested": False,
             }
@@ -228,6 +246,7 @@ class JobManager:
                 job["message"] = "任务已取消。"
                 job["error"] = "cancelled"
                 job["finishedAt"] = _now_ms()
+                job["cookie"] = None
             elif job["state"] == "running" and not job["cancelRequested"]:
                 job["cancelRequested"] = True
                 job["message"] = "正在取消…"
@@ -303,6 +322,8 @@ class JobManager:
             stage_out = stage_root / "pack"
             env = dict(os.environ)
             env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
+            if job.get("cookie"):
+                env["BILI_AI_COOKIE"] = job["cookie"]
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             proc = subprocess.Popen(
                 [sys.executable, str(EXTRACT_SCRIPT), job["url"], "--language", job["language"], "--out", str(stage_out)],
@@ -375,6 +396,8 @@ class JobManager:
                     pass
             if stage_root is not None:
                 shutil.rmtree(stage_root, ignore_errors=True)
+            with self.lock:
+                job["cookie"] = None
     def _finish_cancelled(self, job: dict[str, Any]) -> None:
         with self.lock:
             job["state"] = "cancelled"

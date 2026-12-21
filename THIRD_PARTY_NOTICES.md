@@ -21,7 +21,8 @@ upstream project for the authoritative text.
 | Starlette | 1.10.0 | BSD-3-Clause | https://github.com/encode/starlette |
 | Pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic |
 | Uvicorn | 0.58.0 | BSD-3-Clause | https://github.com/encode/uvicorn |
-| yt-dlp | 2026.10.26 | Unlicense | https://github.com/yt-dlp/yt-dlp |
+| yt-dlp | 2026.12.12 | Unlicense | https://github.com/yt-dlp/yt-dlp |
+| Playwright (Python) | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright-python |
 
 Transitive dependencies (for example `httpx2`, `hf-xet`, `protobuf`, `flatbuffers`,
 `pyyaml`, `click`, `filelock`, `fsspec`, `tqdm`, `colorama`, `packaging`,
@@ -36,12 +37,13 @@ respective licenses in the distribution metadata.
   stored in this repository; `scripts/setup-model.ps1` downloads the four files
   from the `hf-mirror.com` mirror and verifies SHA-256 hashes.
 
-## Development-only dependencies
+## Optional browser test setup
 
 | Package | Version used | License | Project |
 | --- | --- | --- | --- |
-| Playwright (Python) | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright-python |
 | Chromium test browser | Playwright build 1259 (Chrome for Testing 160) | BSD-style and other open-source licenses | https://chromium.googlesource.com/chromium/src/ |
 
-Playwright and Chromium are only installed for the optional browser tests and
-are not part of the runtime requirement.
+Playwright is also used at runtime for Douyin links: it drives the already
+installed Microsoft Edge or Google Chrome to read the page's own video detail
+response, so no Playwright browser download is required for that path. The
+Chromium test browser above is only used by the optional extension tests.

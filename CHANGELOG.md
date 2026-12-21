@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Douyin links** (`v.douyin.com/...`, `www.douyin.com/video/<id>`, links with `modal_id=<id>`): a temporary headless Edge/Chrome session reads the page's own `aweme/detail` response, then only the audio-only stream (about 23MB for a 16-minute clip) is downloaded to the work folder for transcription and deleted afterwards. No browser cookies, detail JSON or media are written to the output.
+- `backend/videopack/douyin.py`, offline tests for Douyin link normalization and audio-stream selection, and clearer errors for a feed-only `/jingxuan` URL (no specific video).
+- Runtime dependencies now include `playwright==1.66.0` (uses the installed Edge/Chrome; no Playwright browser download needed) and `yt-dlp==2026.12.12`.
+- **Optional Cookie input in the browser GUI**: a password-masked Cookie field under the URL/language form. It is passed only to the current job's local browser context / media requests via an environment variable and cleared from job memory when the job finishes; it is never included in snapshots, logs, manifest or output files. Empty means public-page access as before.
+
 ## [0.4.0] - 2026-12-21
 
 ### Changed
