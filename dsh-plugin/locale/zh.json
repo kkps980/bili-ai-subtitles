@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "视频内容提取器",
+    "description": "增加 extract_video_content 工具。让 Agent 把一个视频链接提取成本地“原始内容档案”而不是摘要：完整带时间戳的语音转写、B站接口返回的全部弹幕原文与原始 protobuf、抽样关键帧与屏幕 OCR、元数据，并默认保留下载到的原始音视频流。它在本机调用同级 bili-ai-subtitles 项目的 Python 助手，CPU 识别可能需要几分钟；要求插件父目录就是 bili-ai-subtitles 仓库（或在插件配置里设置 projectDir）。不上传音视频。支持B站普通视频和 yt-dlp 支持的其它单个视频；不支持直播、播放列表、付费或 DRM 内容。热门视频的匿名弹幕可能受B站接口上限影响，工具会如实报告差额。"
+  }
+}

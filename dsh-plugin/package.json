@@ -1,0 +1,27 @@
+{
+  "name": "dsh-video-content-extractor",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Adds extract_video_content: turn one video link into a local raw content pack (transcript, danmaku, keyframes, OCR, media).",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "icon.svg",
+    "locale/*.json"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

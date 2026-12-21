@@ -38,3 +38,11 @@ jobs:
             node --check "extension/$file"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      - name: Check DSH plugin syntax and offline smoke test
+        shell: pwsh
+        run: |
+          node --check dsh-plugin/index.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node dsh-plugin/smoke-test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

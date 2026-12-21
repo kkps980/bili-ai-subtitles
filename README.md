@@ -54,6 +54,16 @@ backend\.venv\Scripts\python.exe extract_video.py "https://www.bilibili.com/vide
 
 输出在 `outputs/<视频ID>/`，建议先看 `timeline.md`。详见 [VIDEO_EXTRACTOR.md](VIDEO_EXTRACTOR.md)。
 
+### 作为 DSH 插件使用（让其他会话也能调用）
+
+`dsh-plugin/` 是一个 DeepSeek Harness Host-only bundle，给当前 DSH profile 的所有会话增加模型工具 **`extract_video_content`**。插件本体很薄：只校验参数、串行排队、调用本仓库的 `extract_video.py`，再把结果摘要和文件路径返回给 Agent。它不会把全文/弹幕塞进模型上下文，而是把原始档案写到磁盘。
+
+- 在 DSH 的插件管理页选择“添加插件/从本地目录安装”，目录选 `<repo>/dsh-plugin`；或让有插件管理工具的会话执行 `plugin_manager install_bundle` 指向该目录。
+- 安装后在一个新会话里直接说：“用 extract_video_content 提取这个视频链接：https://…” 即可。也可以显式指定 `language`、`includeVisual`、`includeOcr`、`includeDanmaku`、`keepMedia`、`videoHeight`、`maxFrames`、`outputDir`。
+- 插件把任务输出放到 `outputs/<视频ID>/`（默认保留原始媒体流，可关闭），返回 `timeline.md`、`transcript.md`、`danmaku.md`、`README.md`、`manifest.json` 的绝对路径。
+- 运行前提：本仓库位于插件的父目录，且 `backend\.venv` 与模型已安装；若把插件搬到别处，在插件配置里设置 `projectDir`（可选 `pythonPath`）。详细说明见 [dsh-plugin/README.md](dsh-plugin/README.md)。
+- 由于要跑本地 CPU 语音识别，工具调用会等待完成，可能需要几十秒到数分钟；同一插件的多个调用会在本机串行执行，避免多个会话同时抢 CPU。
+
 ### 加载浏览器扩展
 
 1. 打开 Edge 的 `edge://extensions`，或 Chrome 的 `chrome://extensions`。
@@ -154,6 +164,7 @@ start-backend.bat          启动本地后端
 tests/
   e2e_extension.py         可选的 Playwright 真实B站页面端到端测试
   check_ui.py              可选的扩展弹窗/设置页冒烟测试
+dsh-plugin/                 可选的 DSH Host-only 插件：向所有会话注册 extract_video_content 工具
 ```
 
 运行数据默认在 `backend/data/`：`models/` 是模型，`cache/` 是字幕缓存，`work/` 是临时音轨（任务结束自动清理），`logs/` 是日志。整个目录都被 `.gitignore` 排除；**不要提交到仓库**。
