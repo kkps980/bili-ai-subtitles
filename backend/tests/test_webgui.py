@@ -39,18 +39,23 @@ class WebGuiManifestTests(unittest.TestCase):
                 "languageDetected": "zh", "duration": 12.0,
             },
         }
-        out = Path("E:/example/outputs/demo")
-        summary = _summarize_manifest(manifest, out)
+        summary = _summarize_manifest(manifest)
         self.assertEqual(summary["cues"], 3)
         self.assertEqual(summary["characters"], 17)
         self.assertEqual(summary["lowConfidenceSegments"], 1)
         self.assertEqual(summary["durationSeconds"], 12.0)
-        self.assertEqual(summary["transcript"], str(out / "transcript.txt"))
-        self.assertEqual(summary["subtitles"], str(out / "transcript.srt"))
-        self.assertEqual(summary["vtt"], str(out / "transcript.vtt"))
+        self.assertFalse(summary["saved"])
+        self.assertIsNone(summary["outputDir"])
+        self.assertNotIn("transcript", summary)
+        self.assertNotIn("subtitles", summary)
+        self.assertNotIn("vtt", summary)
         self.assertNotIn("keyframes", summary)
         self.assertNotIn("danmaku", summary)
         self.assertNotIn("mediaFiles", summary)
+        out = Path("E:/example/outputs/demo")
+        saved = _summarize_manifest(manifest, out)
+        self.assertTrue(saved["saved"])
+        self.assertEqual(saved["outputDir"], str(out))
 
 
 class WebGuiInputTests(unittest.TestCase):

@@ -258,35 +258,63 @@
       }
     })
 
-    const copyPath = h('button', { className: 'button button-small', type: 'button', text: '复制路径' })
-    copyPath.addEventListener('click', async () => {
-      if (await copyText(result.outputDir, '输出路径已复制。')) {
-        copyPath.textContent = '已复制'
-        window.setTimeout(() => { copyPath.textContent = '复制路径' }, 1600)
-      }
-    })
-
-    const openFolder = h('button', { className: 'button button-small', type: 'button', text: '打开输出文件夹' })
-    openFolder.addEventListener('click', async () => {
-      openFolder.disabled = true
-      openFolder.textContent = '正在打开…'
-      try {
-        await readJson(`/api/jobs/${encodeURIComponent(detail.id)}/reveal`, { method: 'POST' })
-        showToast('已请求在文件管理器中打开输出文件夹。')
-      } catch (error) {
-        showToast(error.message || '无法打开输出文件夹。')
-      } finally {
-        openFolder.disabled = false
-        openFolder.textContent = '打开输出文件夹'
-      }
-    })
-
     const download = h('a', {
       className: 'button button-small',
       href: `/api/jobs/${encodeURIComponent(detail.id)}/file?path=transcript.txt&download=1`,
       download: 'transcript.txt',
       text: '下载 TXT',
     })
+
+    const saveButton = h('button', { className: 'button button-small button-save', type: 'button', text: '生成文字稿' })
+    saveButton.addEventListener('click', async () => {
+      saveButton.disabled = true
+      saveButton.textContent = '正在生成…'
+      try {
+        const updated = await readJson(`/api/jobs/${encodeURIComponent(detail.id)}/save`, { method: 'POST' })
+        if (currentId === detail.id) {
+          currentDetail = updated
+          maybeRender(updated)
+        }
+        showToast('文字稿已生成。')
+      } catch (error) {
+        saveButton.disabled = false
+        saveButton.textContent = '生成文字稿'
+        showToast(error.message || '生成文字稿失败。')
+      }
+    })
+
+    let pathRow = null
+    if (result.saved && result.outputDir) {
+      const copyPath = h('button', { className: 'button button-small', type: 'button', text: '复制路径' })
+      copyPath.addEventListener('click', async () => {
+        if (await copyText(result.outputDir, '输出路径已复制。')) {
+          copyPath.textContent = '已复制'
+          window.setTimeout(() => { copyPath.textContent = '复制路径' }, 1600)
+        }
+      })
+
+      const openFolder = h('button', { className: 'button button-small', type: 'button', text: '打开输出文件夹' })
+      openFolder.addEventListener('click', async () => {
+        openFolder.disabled = true
+        openFolder.textContent = '正在打开…'
+        try {
+          await readJson(`/api/jobs/${encodeURIComponent(detail.id)}/reveal`, { method: 'POST' })
+          showToast('已请求在文件管理器中打开输出文件夹。')
+        } catch (error) {
+          showToast(error.message || '无法打开输出文件夹。')
+        } finally {
+          openFolder.disabled = false
+          openFolder.textContent = '打开输出文件夹'
+        }
+      })
+
+      pathRow = h('div', { className: 'path-row' },
+        h('span', { className: 'path-label', text: '输出目录（只含 TXT / SRT / VTT / 很小的 manifest.json；音视频不保留）' }),
+        h('code', { className: 'path-code', text: result.outputDir }),
+        copyPath,
+        openFolder,
+      )
+    }
 
     const statValues = [
       [result.cues, '条字幕'],
@@ -304,23 +332,20 @@
         )),
       ),
       result.lowConfidenceSegments > 0 ? h('p', { className: 'result-note warn', text: `有 ${result.lowConfidenceSegments} 段低置信内容；语音识别可能有错字，核对上下文或回听原视频会更可靠。` }) : h('p', { className: 'result-note', text: '语音识别结果仍可能有错字，重要内容建议核对上下文。' }),
+      h('p', { className: 'result-note save-note' }, result.saved
+        ? '文字稿文件已生成，文件很小，仅为纯文字/字幕/清单。'
+        : '默认只在页面显示，不向磁盘写入文字稿。需要留档或发给别人时，再点“生成文字稿”。'),
       h('div', { className: 'transcript-frame' },
         h('div', { className: 'transcript-bar' },
-          h('span', { className: 'transcript-label', text: '文字稿 · transcript.txt' }),
-          h('div', { className: 'transcript-actions' }, copyFull, download),
+          h('span', { className: 'transcript-label', text: result.saved ? '文字稿 · transcript.txt' : '文字稿 · 仅在页面中' }),
+          h('div', { className: 'transcript-actions' }, copyFull, result.saved ? download : saveButton),
         ),
         h('div', { className: 'transcript-reader', 'aria-label': '文字稿全文', tabindex: '0' }, transcriptBody(detail)),
       ),
-      h('div', { className: 'path-row' },
-        h('span', { className: 'path-label', text: '输出目录（只含 TXT / SRT / VTT / 很小的 manifest.json；音视频不保留）' }),
-        h('code', { className: 'path-code', text: result.outputDir }),
-        copyPath,
-        openFolder,
-      ),
+      pathRow,
       logDetails(detail),
     ))
   }
-
   function renderDetail(detail) {
     if (!detail) { showPlaceholder(); return }
     if (detail.state === 'queued' || detail.state === 'running') renderActive(detail)
@@ -334,7 +359,7 @@
     const key = [
       detail.id, detail.state, detail.stage, detail.progress, detail.message,
       detail.error || '', detail.logs ? detail.logs.length : 0,
-      detail.result ? detail.result.outputDir : '',
+      detail.result ? `${detail.result.saved ? '1' : '0'}:${detail.result.outputDir || ''}` : '',
     ].join('|')
     if (key !== lastRenderKey) {
       lastRenderKey = key

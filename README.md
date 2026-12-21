@@ -9,7 +9,7 @@
 
 下文先介绍 **B站 AI 字幕扩展**；视频转文字有[单独的详细说明](VIDEO_EXTRACTOR.md)。
 
-> **最省事的用法**：双击根目录的 `start-text-gui.bat`，会自动在浏览器打开本地页面 `http://127.0.0.1:8790/`。粘贴视频链接、点“开始转文字”，完成后全文直接显示在页面里，可以一键复制给 AI 或下载 TXT。页面只监听本机 `127.0.0.1`。
+> **最省事的用法**：桌面上已经放好“视频转文字”图标（开始菜单也能搜到）。双击图标，就会在浏览器打开本地页面 `http://127.0.0.1:8790/`；服务没启动时会自己在后台启动，不需要在仓库里找脚本。粘贴视频链接、点“开始转文字”，完成后全文直接显示在页面里，可以一键复制给 AI；默认不写任何文件。也可以使用仓库里的 [start-text-gui.bat](start-text-gui.bat)（会保留启动窗口，方便看日志或按 `Ctrl+C` 停止）。
 
 > 非哔哩哔哩官方项目。仅供个人学习、无障碍观看等用途使用；请遵守B站用户协议和视频内容的版权要求，不要用本项目批量下载或传播受版权保护的视频、音频或字幕。
 
@@ -52,7 +52,7 @@ backend\.venv\Scripts\python.exe extract_video.py "https://www.bilibili.com/vide
 
 ### 浏览器图形页面（推荐）
 
-双击 `start-text-gui.bat`，或运行：
+双击桌面上的 **视频转文字** 快捷方式即可；它用 `pythonw.exe` 在后台启动并打开页面，不显示代码窗口。若快捷方式被移动或删掉，双击 [start-text-gui.bat](start-text-gui.bat)，或运行：
 
 ```powershell
 backend\.venv\Scripts\python.exe backend\videopack\webgui.py --open
@@ -62,19 +62,21 @@ backend\.venv\Scripts\python.exe backend\videopack\webgui.py --open
 
 1. 粘贴单个视频链接，选择识别语言，点“开始转文字”。
 2. 页面实时显示阶段、进度、用时、运行日志，可取消。
-3. 完成后**全文直接展示在页面中**；点“复制全文”即可粘贴给 AI，也可以“下载 TXT”或打开输出文件夹。
-4. 右侧保留本次服务运行期间的最近转写列表，点击即可重新查看。
+3. 完成后**全文直接展示在页面中**，默认**不会向磁盘写入任何文件**；点“复制全文”即可粘贴给 AI。
+4. 只有确实需要留档时，才点页面里的 **“生成文字稿”**。这时才会在 `outputs/<视频ID>/` 写入 `transcript.txt`、`transcript.srt`、`transcript.vtt` 和一个很小的 `manifest.json`，并显示“打开输出文件夹”“下载 TXT”等入口。
+5. 右侧保留本次服务运行期间的最近转写列表，点击即可重新查看。
 
-页面无需联网加载外部脚本或字体，不依赖 DSH；关闭启动窗口（或按 `Ctrl+C`）即停止服务。任务和转写记录只保存在本机内存，服务停止后列表清空，但文字稿文件仍在 `outputs/` 中。
+页面无需联网加载外部脚本或字体，也不依赖 DSH。转写时只有 `backend/data/work/` 下的临时音轨和内部临时文字稿文件；读出内容后会立即删除，`outputs/` 默认保持为空。任务和转写记录只保存在本机内存，服务停止后列表清空；如果之前点过“生成文字稿”，该文字文件会保留在 `outputs/`。服务已在运行时，再次双击快捷方式只会重新打开页面；要停止服务，可重启电脑、结束 `pythonw.exe`，或改用 `start-text-gui.bat` 启动后按 `Ctrl+C`。
+
+桌面和开始菜单里的快捷方式是用 [scripts/create-desktop-shortcut.ps1](scripts/create-desktop-shortcut.ps1) 生成的；换机器或仓库路径后重新运行该脚本即可。
 
 ![视频转文字浏览器页面](docs/video-to-text-gui.png)
 
-### 作为 DSH 插件或图形页面使用
+### 作为 DSH 插件让 Agent 调用（可选，另有内置设置页）
 
-`dsh-plugin/` 是一个 DeepSeek Harness 插件包（Host + Client）：给当前 DSH profile 的所有会话增加模型工具 **`extract_video_content`**，同时在 DSH **设置 → 视频转文字** 里增加一个可视化页面。插件本体很薄：校验参数、串行排队、调用本仓库的 `extract_video.py`。Agent 路径返回文字稿与字幕文件路径和统计；GUI 路径则显示进度、日志、全文预览和一键复制全文；两者共用同一个任务队列。
+`dsh-plugin/` 是一个 DeepSeek Harness 插件包（Host + Client）：给当前 DSH profile 的所有会话增加模型工具 **`extract_video_content`**，并在 DSH 设置里保留了一个内置“视频转文字”页面。它适合在对话里直接说“把这条视频转成文字”。日常图形入口以独立浏览器页面为准（界面文件单独放在 `backend/videopack/webui/`）；内置设置页和 Agent 工具会直接把文字文件写到 `outputs/`。
 
 - 在 DSH 的插件管理页选择“添加插件/从本地目录安装”，目录选 `<repo>/dsh-plugin`；或让有插件管理工具的会话执行 `plugin_manager install_bundle` 指向该目录。
-- **直接点页面操作**：打开 DSH 设置，选择“视频转文字”。粘贴链接、选择识别语言，点“开始转文字”；页面显示当前阶段、进度、用时和可展开日志。完成后显示字幕/字符/时长/低置信统计、输出路径，并可预览纯文字稿、一键“复制全文”、打开输出文件夹。
 - 安装后在一个新会话里直接说：“用 extract_video_content 把这条视频转成文字：https://…” 即可。工具参数只有 `url` 和 `language`，不再有画面、弹幕或保存媒体选项。
 - 插件把任务输出放到 `outputs/<视频ID>/`，只写 `transcript.txt`、`transcript.srt`、`transcript.vtt`、`manifest.json` 这 4 个很小的文字/JSON 文件；音频仅在识别时临时使用，完成后删除。
 - 运行前提：本仓库位于插件的父目录，且 `backend\.venv` 与模型已安装；若把插件搬到别处，在插件配置里设置 `projectDir`（可选 `pythonPath`）。详细说明见 [dsh-plugin/README.md](dsh-plugin/README.md)。
@@ -175,6 +177,7 @@ scripts/
   setup-model.ps1          从 hf-mirror 直连下载并校验模型
 start-backend.bat          启动本地后端
 start-text-gui.bat         启动本地浏览器 GUI 并打开页面（127.0.0.1:8790）
+scripts/create-desktop-shortcut.ps1  生成桌面/开始菜单的“视频转文字”一键入口
 tests/
   e2e_extension.py         可选的 Playwright 真实B站页面端到端测试
   check_ui.py              可选的扩展弹窗/设置页冒烟测试

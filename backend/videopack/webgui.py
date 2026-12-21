@@ -14,8 +14,10 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -24,10 +26,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import urlopen
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import config  # noqa: E402
 from videopack import __version__  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +42,7 @@ MAX_LOGS = 160
 MAX_BODY_BYTES = 64 * 1024
 MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
 ARTIFACT_EXTENSIONS = {".txt", ".srt", ".vtt", ".json"}
+ARTIFACT_NAMES = ("transcript.txt", "transcript.srt", "transcript.vtt", "manifest.json")
 LANGUAGES = ("zh", "auto", "en", "ja", "ko")
 
 
@@ -114,23 +119,37 @@ def _interpret_line(job: dict[str, Any], raw_line: str) -> None:
         advance(99, "完成")
 
 
-def _summarize_manifest(manifest: dict[str, Any], output_dir: Path) -> dict[str, Any]:
+def _summarize_manifest(manifest: dict[str, Any], output_dir: Path | None = None) -> dict[str, Any]:
     transcript = manifest.get("transcript") or {}
     source = manifest.get("source") or {}
     return {
         "ok": True,
         "title": str(source.get("title") or ""),
-        "outputDir": str(output_dir),
-        "transcript": str(output_dir / "transcript.txt"),
-        "subtitles": str(output_dir / "transcript.srt"),
-        "vtt": str(output_dir / "transcript.vtt"),
-        "manifest": str(output_dir / "manifest.json"),
+        "saved": output_dir is not None,
+        "outputDir": str(output_dir) if output_dir is not None else None,
         "cues": int(transcript.get("cueCount") or 0),
         "characters": int(transcript.get("characterCount") or 0),
         "lowConfidenceSegments": int(transcript.get("lowConfidenceSegmentCount") or 0),
         "durationSeconds": float(source.get("duration") or transcript.get("duration") or 0),
         "language": str(transcript.get("languageDetected") or ""),
     }
+
+
+def _safe_id(raw: Any) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(raw or "video")).strip("._-")
+    return (safe or "video")[:90]
+
+
+def _next_empty_dir(base: Path) -> Path:
+    if not base.exists() or not any(base.iterdir()):
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    for index in range(2, 1000):
+        candidate = base.with_name(f"{base.name}_{index}")
+        if not candidate.exists() or not any(candidate.iterdir()):
+            candidate.mkdir(parents=True, exist_ok=True)
+            return candidate
+    raise RuntimeError(f"无法为输出创建唯一目录：{base}")
 
 
 def _validate_url_and_language(url_value: Any, language_value: Any) -> tuple[str, str]:
@@ -175,6 +194,8 @@ class JobManager:
                 "result": None,
                 "error": None,
                 "outputDir": None,
+                "artifacts": {},
+                "manifestData": None,
                 "proc": None,
                 "cancelRequested": False,
             }
@@ -219,6 +240,33 @@ class JobManager:
                 pass
         return snapshot
 
+    def save(self, job_id: str) -> dict[str, Any] | None:
+        """Persist the in-memory transcript pack only when the user asks to."""
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job:
+                return None
+            if job["state"] != "done" or not job.get("result"):
+                raise RuntimeError("任务尚未完成。")
+            if job["result"].get("saved"):
+                return _snapshot(job)
+            artifacts = job.get("artifacts") or {}
+            if any(name not in artifacts for name in ARTIFACT_NAMES):
+                raise RuntimeError("没有可保存的文字稿。")
+            manifest = job.get("manifestData") or {}
+            source = manifest.get("source") or {}
+            out = _next_empty_dir(ROOT / "outputs" / _safe_id(source.get("id") or job["id"]))
+            try:
+                for name in ARTIFACT_NAMES:
+                    (out / name).write_text(artifacts[name], encoding="utf-8", newline="\n")
+            except Exception:
+                shutil.rmtree(out, ignore_errors=True)
+                raise
+            job["outputDir"] = str(out.resolve())
+            job["result"]["saved"] = True
+            job["result"]["outputDir"] = job["outputDir"]
+            return _snapshot(job)
+
     def _prune(self) -> None:
         while len(self.order) > 50:
             found = next((i for i in self.order if self.jobs.get(i, {}).get("state") not in ("queued", "running")), None)
@@ -246,12 +294,18 @@ class JobManager:
             job["message"] = "正在启动本地转写器…"
         lines: list[str] = []
         proc = None
+        stage_root: Path | None = None
         try:
+            # The CLI writes a tiny text pack into an isolated temporary folder.
+            # We immediately read it into memory and delete that folder; nothing
+            # is written to outputs/ unless the user later presses “生成文字稿”.
+            stage_root = Path(tempfile.mkdtemp(prefix="gui_job_", dir=str(config.WORK_DIR)))
+            stage_out = stage_root / "pack"
             env = dict(os.environ)
             env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             proc = subprocess.Popen(
-                [sys.executable, str(EXTRACT_SCRIPT), job["url"], "--language", job["language"]],
+                [sys.executable, str(EXTRACT_SCRIPT), job["url"], "--language", job["language"], "--out", str(stage_out)],
                 cwd=str(ROOT),
                 env=env,
                 stdout=subprocess.PIPE,
@@ -283,26 +337,24 @@ class JobManager:
             if code != 0:
                 detail = "".join(lines[-20:]).strip() or f"退出码 {code}"
                 raise RuntimeError(f"转写失败：{detail[-3000:]}")
-            output_dir = None
-            for line in "".join(lines).splitlines():
-                match = re.match(r"^\s*输出目录:\s*(.+?)\s*$", line)
-                if match:
-                    output_dir = match.group(1)
-            if not output_dir:
-                raise RuntimeError("转写完成，但没有在输出里找到输出目录。")
-            out = Path(output_dir).resolve()
-            manifest_path = out / "manifest.json"
+            artifacts: dict[str, str] = {}
             try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                for name in ARTIFACT_NAMES:
+                    artifacts[name] = (stage_out / name).read_text(encoding="utf-8")
+                manifest = json.loads(artifacts["manifest.json"])
             except Exception as exc:
-                raise RuntimeError(f"转写完成，但无法读取清单 {manifest_path}：{exc}") from exc
+                raise RuntimeError(f"转写完成，但无法读取临时文字稿：{exc}") from exc
+            shutil.rmtree(stage_root, ignore_errors=True)
+            stage_root = None
             with self.lock:
-                job["outputDir"] = str(out)
-                job["result"] = _summarize_manifest(manifest, out)
+                job["artifacts"] = artifacts
+                job["manifestData"] = manifest
+                job["outputDir"] = None
+                job["result"] = _summarize_manifest(manifest)
                 job["state"] = "done"
                 job["stage"] = "完成"
                 job["progress"] = 100.0
-                job["message"] = "转写完成"
+                job["message"] = "转写完成（只显示在页面，尚未写入文件）"
                 job["finishedAt"] = _now_ms()
         except Exception as exc:
             with self.lock:
@@ -321,7 +373,8 @@ class JobManager:
                     proc.terminate()
                 except Exception:
                     pass
-
+            if stage_root is not None:
+                shutil.rmtree(stage_root, ignore_errors=True)
     def _finish_cancelled(self, job: dict[str, Any]) -> None:
         with self.lock:
             job["state"] = "cancelled"
@@ -422,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/jobs":
                 self._json(200, {"jobs": self.manager.list()})
                 return
-            match = re.match(r"^/api/jobs/([A-Za-z0-9_-]+)(?:/(cancel|file|reveal))?$", path)
+            match = re.match(r"^/api/jobs/([A-Za-z0-9_-]+)(?:/(cancel|file|reveal|save))?$", path)
             if not match:
                 self._error(404, "未找到页面或接口。")
                 return
@@ -437,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and action == "file":
                 self._serve_artifact(job_id, parse_qs(parsed.query).get("path", [""])[0], parse_qs(parsed.query).get("download", [""])[0] == "1")
                 return
-            self._error(405 if action in ("cancel", "reveal") and self.command == "GET" else 404, "不支持的请求。")
+            self._error(405 if action in ("cancel", "reveal", "save") and self.command == "GET" else 404, "不支持的请求。")
         except Exception as exc:
             self._error(500, f"内部错误：{exc}")
 
@@ -456,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(202, job)
                 return
-            match = re.match(r"^/api/jobs/([A-Za-z0-9_-]+)/(cancel|reveal)$", path)
+            match = re.match(r"^/api/jobs/([A-Za-z0-9_-]+)/(cancel|reveal|save)$", path)
             if not match:
                 self._error(404, "未找到接口。")
                 return
@@ -468,13 +521,27 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._json(200, snapshot)
                 return
+            if action == "save":
+                try:
+                    snapshot = self.manager.save(job_id)
+                except RuntimeError as exc:
+                    self._error(409, str(exc))
+                    return
+                if snapshot is None:
+                    self._error(404, "找不到这个任务。")
+                else:
+                    self._json(200, snapshot)
+                return
             if action == "reveal":
                 snapshot = self.manager.get(job_id)
                 if snapshot is None:
                     self._error(404, "找不到这个任务。")
                     return
-                if snapshot["state"] != "done" or not snapshot.get("outputDir"):
+                if snapshot["state"] != "done":
                     self._error(409, "任务尚未完成。")
+                    return
+                if not (snapshot.get("result") or {}).get("saved") or not snapshot.get("outputDir"):
+                    self._error(409, "文字稿文件还没有生成，请先点击“生成文字稿”。")
                     return
                 directory = Path(snapshot["outputDir"])
                 if not directory.exists():
@@ -507,8 +574,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(404, "找不到这个任务。")
                 return
             state = job["state"]
-            output_dir = job.get("outputDir")
-        if state != "done" or not output_dir:
+            artifacts = dict(job.get("artifacts") or {})
+        if state != "done":
             self._error(409, "任务尚未完成。")
             return
         relative = requested.replace("\\", "/")
@@ -519,22 +586,12 @@ class Handler(BaseHTTPRequestHandler):
         if any(part == ".." for part in normalized.parts) or normalized.suffix.lower() not in ARTIFACT_EXTENSIONS:
             self._error(403, "该文件不允许在页面中预览。")
             return
-        root = Path(output_dir).resolve()
-        target = (root / normalized).resolve()
-        try:
-            target.relative_to(root)
-        except ValueError:
-            self._error(403, "非法文件路径。")
-            return
-        try:
-            info = target.stat()
-        except OSError:
+        name = normalized.as_posix()
+        if name not in ARTIFACT_NAMES or name not in artifacts:
             self._error(404, "找不到请求的文件。")
             return
-        if not target.is_file():
-            self._error(404, "找不到请求的文件。")
-            return
-        if info.st_size > MAX_ARTIFACT_BYTES:
+        data = artifacts[name].encode("utf-8")
+        if len(data) > MAX_ARTIFACT_BYTES:
             self._error(413, "文件过大，无法在页面内预览。")
             return
         content_types = {
@@ -545,17 +602,32 @@ class Handler(BaseHTTPRequestHandler):
         }
         headers = {}
         if download:
-            headers["Content-Disposition"] = f'attachment; filename="{target.name}"'
-        self._send(200, target.read_bytes(), content_types.get(target.suffix.lower(), "application/octet-stream"), headers)
+            headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        self._send(200, data, content_types.get(normalized.suffix.lower(), "application/octet-stream"), headers)
+
+
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
+    # SO_REUSEADDR on Windows lets a second process bind the same port. Keep
+    # the single-instance contract strict here; POSIX may still reuse TIME_WAIT.
+    allow_reuse_address = os.name != "nt"
 
 
 def make_server(port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
     manager = JobManager()
     handler = type("VideoTextHandler", (Handler,), {"manager": manager})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    server.daemon_threads = True
+    server = LocalServer(("127.0.0.1", port), handler)
     server.jobs = manager  # type: ignore[attr-defined]
     return server
+
+
+def _is_running(port: int) -> bool:
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.0) as response:
+            info = json.loads(response.read().decode("utf-8"))
+        return info.get("name") == "video-to-text-webgui"
+    except Exception:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -563,9 +635,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"仅监听 127.0.0.1 的端口（默认 {DEFAULT_PORT}）")
     parser.add_argument("--open", dest="open_browser", action="store_true", help="启动后在默认浏览器打开页面")
     args = parser.parse_args(argv)
+    if args.port > 0 and _is_running(args.port):
+        url = f"http://127.0.0.1:{args.port}/"
+        print(f"视频转文字网页已经在运行：{url}", flush=True)
+        if args.open_browser:
+            webbrowser.open(url)
+        return 0
     try:
         server = make_server(args.port)
     except OSError as exc:
+        url = f"http://127.0.0.1:{args.port}/"
+        try:
+            if _is_running(args.port):
+                print(f"视频转文字网页已经在运行：{url}", flush=True)
+                if args.open_browser:
+                    webbrowser.open(url)
+                return 0
+        except Exception:
+            pass
         print(f"无法监听 127.0.0.1:{args.port}：{exc}", file=sys.stderr)
         print("可以关闭占用该端口的程序，或运行：python backend\\videopack\\webgui.py --port 8791 --open", file=sys.stderr)
         return 1

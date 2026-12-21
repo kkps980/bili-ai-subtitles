@@ -284,6 +284,8 @@ button { color: inherit; }
 .button-primary[aria-busy="true"] { opacity: .72; cursor: wait; }
 
 .button-small { min-height: 32px; padding: 5px 11px; border-radius: 8px; font-size: 12px; }
+.button-save { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.button-save:hover:not(:disabled) { background: var(--accent); color: #fff; }
 .button-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .button-ghost:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
 .button-danger-soft { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
@@ -418,6 +420,7 @@ button { color: inherit; }
 
 .result-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
 .result-note.warn { color: var(--warn); }
+.result-note.save-note { color: var(--accent); }
 .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .result-actions .spacer { flex: 1 1 14px; }
 

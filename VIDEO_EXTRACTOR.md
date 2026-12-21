@@ -81,22 +81,23 @@ url                              视频链接（yt-dlp 支持的单个视频；B
 
 ## 浏览器图形页面（主要入口）
 
-双击根目录的 `start-text-gui.bat`，会在默认浏览器打开 `http://127.0.0.1:8790/`：
+桌面上已经放好 **视频转文字** 快捷方式（开始菜单里也有）。双击图标，会在默认浏览器打开 `http://127.0.0.1:8790/`；若服务还没启动，它会用 `pythonw.exe` 在后台启动，不显示代码窗口。也可以在仓库里双击 `start-text-gui.bat`（有启动窗口，可按 `Ctrl+C` 停止）。快捷方式丢失时，重新运行 `powershell -ExecutionPolicy Bypass -File scripts\create-desktop-shortcut.ps1` 即可。
 
 - 在页面里粘贴视频链接、选择识别语言，点“开始转文字”；
 - 实时显示阶段、进度、用时和运行日志，可取消任务；
-- 完成后**全文直接显示在页面中央**，可以“复制全文”粘贴给 AI、“下载 TXT”或打开输出文件夹；
+- 完成后**全文直接显示在页面中央**，点“复制全文”即可粘贴给 AI；**默认不向磁盘写入文字稿文件**；
+- 只有点页面里的 **“生成文字稿”** 按钮时，才会在 `outputs/<视频ID>/` 写入 `transcript.txt`、`transcript.srt`、`transcript.vtt` 和很小的 `manifest.json`，并显示“打开输出文件夹”“下载 TXT”；重复点击不会重复生成；
 - 侧栏保存本次服务运行期间的最近转写记录，点击即可重新查看。
 
-这是一个独立的本地网页，不依赖 DSH：服务端 `backend/videopack/webgui.py` 只绑定 `127.0.0.1:8790`，前端在 `backend/videopack/webui/`，没有外部 CDN、字体或脚本。关闭启动窗口或按 `Ctrl+C` 即停止；转写文件在 `outputs/`，历史列表在服务停止后清空。若端口被占用，可运行 `python backend\videopack\webgui.py --port 8791 --open`。
+这是一个独立的本地网页，不依赖 DSH：服务端 `backend/videopack/webgui.py` 只绑定 `127.0.0.1:8790`，前端在 `backend/videopack/webui/`，没有外部 CDN、字体或脚本。转写时的临时音轨和内部临时文字稿放在 `backend/data/work/`，读出内容后立即删除；`outputs/` 在点击“生成文字稿”之前保持为空。服务已在运行时再次双击快捷方式只会重新打开页面；要停止隐藏服务可结束 `pythonw.exe`，或改用 `start-text-gui.bat` 启动后按 `Ctrl+C`。若端口被占用，可运行 `python backend\videopack\webgui.py --port 8791 --open`。
 
 浏览器页面和下面的 DSH 插件只是两个入口，最终都调用同一个 `extract_video.py`，输出同样的纯文字稿。
 
-## DSH 插件与设置页面
+## DSH 插件与内置设置页面（备用）
 
 仓库的 `dsh-plugin/` 同时提供：
 
-- **设置 → 视频转文字 / Video to text** 页面：输入链接、选语言、看进度和日志、取消、完成后预览并复制全文、打开输出文件夹；
+- **设置 → 视频转文字 / Video to text** 页面：输入链接、选语言、看进度和日志、取消、完成后预览并复制全文、打开输出文件夹（这个 DSH 内置入口会直接保存文字文件；日常使用以上面的独立页面为准）；
 - 所有会话可用的 Agent 工具 `extract_video_content`：参数只有 `url` 和 `language`，返回文字稿/字幕文件路径与统计。
 
 两者调用同一个任务管理器和串行队列。插件安装与配置见 [dsh-plugin/README.md](dsh-plugin/README.md)。
@@ -113,7 +114,9 @@ backend/tests/test_videopack.py  置信度、元数据、纯文字输出测试
 dsh-plugin/                   DSH Host+Client 插件（工具 + GUI）
 backend/videopack/webgui.py   浏览器 GUI 的本地 HTTP 服务与任务队列
 backend/videopack/webui/      index.html / styles.css / app.js / icon.svg
+backend/videopack/webui/video-to-text.ico  快捷方式图标
 start-text-gui.bat            双击启动浏览器 GUI 并打开页面
+scripts/create-desktop-shortcut.ps1  生成桌面/开始菜单快捷方式
 ```
 
 ```powershell
